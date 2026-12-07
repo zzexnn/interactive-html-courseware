@@ -1,17 +1,18 @@
 ---
 name: interactive-html-courseware
-description: Frontend UI and presentation skill for building or upgrading 100% offline, 4K touch-screen-ready interactive HTML classroom courseware (from PPT/PPTX/PDF/lesson plans or existing HTML slides). Strictly modifies visual layout, typography, styling, imagery, and frontend interactions only—never alters, rewrites, summarizes, expands, or deletes the original text content unless explicitly requested.
+description: Frontend UI, illustration (配图), and presentation skill for building or upgrading 100% offline, 4K touch-screen-ready interactive HTML classroom courseware (from PPT/PPTX/PDF/lesson plans or existing HTML slides). Supports generating targeted offline background illustrations for user-selected slides, individual sentences, or animation steps based on exact slide content. Strictly modifies visual layout, typography, styling, imagery, and frontend interactions only—never alters, rewrites, summarizes, expands, or deletes the original text content unless explicitly requested.
 ---
 # interactive-html-courseware
 
 Build or upgrade 100% offline, single-file interactive HTML courseware calibrated for 4K classroom touch screens and multi-resolution laptops.
 
-> **Scope Boundary (Frontend UI Only)**: This skill governs **visual design, layout, typography, imagery, and interactive presentation mechanics only**. It must **never** modify the original teaching text unless the user explicitly asks to edit content.
+> **Scope Boundary (Frontend UI & Visuals Only)**: This skill governs **visual design, layout, typography, targeted illustration (`配图`), and interactive presentation mechanics only**. It must **never** modify the original teaching text unless the user explicitly asks to edit content.
 
 ## When to Use
 
 - Converting a PPT/PPTX, Google Slides deck, PDF, or lesson plan into an interactive HTML courseware while preserving all original text verbatim
 - Upgrading or redesigning the frontend UI, layout, typography, or interactive pacing of an existing classroom HTML slideshow for 4K smartboards, projectors, or laptops
+- Adding targeted illustrations (`配图`) for specific user-selected slides, individual sentences within a slide, or animation/reveal steps based on the slide's existing text
 - Refining typography scaling, full-screen chrome, overflow scrolling, or reveal interactions without altering lesson copy
 
 ## Core Standards
@@ -77,7 +78,27 @@ All visual treatments below are presentation containers for the existing source 
   - Author/biography slides: Keynote-style layout presenting the original biography text on the left and a real portrait photo blended seamlessly into the right 48% using a left-edge `mask-image` gradient (avoid stretching or harsh cropping).
   - Historical context slides: Dedicated horizontal interactive timeline with glowing progress track and clickable milestone nodes populated strictly from the source dates and descriptions.
 
-### 6. Student-Facing Purity and Classroom Pacing (Presentation Mechanics Only)
+### 6. Targeted Illustration (`配图`) Workflow
+
+When the user asks to illustrate (`配图`) a courseware or specific slides, follow this targeted, content-driven workflow without altering any original text:
+
+- **Honor user scope selection**:
+  - Illustrate **only the specific slides, sections, sentences, or animation steps chosen by the user** (e.g., "给第 3 页配图", "给所有诗词页配图", "给这一页里的三句话分别配图"). Never overwrite existing images on unselected slides unless explicitly requested.
+  - If the user asks to add illustrations without specifying target pages or granularity (whole-slide vs. per-sentence/per-step), ask the user to choose which slides (and whether any multi-sentence slides need separate per-sentence images) before generating.
+- **Read slide content to craft faithful prompts**:
+  - Inspect the exact text of each targeted slide—or each targeted sentence/clause/animation step—directly from the courseware file.
+  - Compose an image generation prompt faithful to that specific content's imagery, historical period, setting, mood, and any user-specified art style (e.g., Chinese ink-wash `国风水墨`, cinematic realism, classical painting).
+  - Always generate **clean, text-free visuals** (explicitly forbid text, calligraphy, labels, or watermarks inside the image) so generated art never clashes with the HTML text overlay. Use `16:9` aspect ratio by default for full-bleed backgrounds.
+- **Support multi-sentence and per-animation-step illustrations**:
+  - When a single slide contains multiple sentences, clauses, imagery blocks, or sequential animation/reveal steps and the user requests distinct illustrations for them, generate a dedicated image for **each** specified sentence or animation step.
+  - Attach lightweight interactive bindings (`data-bg-key` or animation-step index) directly onto the existing verbatim sentences or step triggers—never alter, reword, or split the original copy in a way that changes wording or punctuation.
+  - Switching/clicking a sentence or advancing to the next animation step smoothly cross-fades the background to that sentence's or step's generated image (using layered `opacity` transitions of ~400–600ms to prevent flashing).
+- **Default placement as background image**:
+  - By default, bind every generated illustration as the **full-bleed background image** of its target slide (slide-level) or target animation step / active sentence state (sentence/step-level), compressed to JPEG (max 1280px, quality ~75) and embedded offline as a Base64 `data:image/jpeg;base64,...` URI.
+  - Only place a generated illustration as an inline/split figure instead of a background if the user explicitly requests non-background placement.
+  - Pair every background illustration with a subtle directional scrim or frosted-glass text container so foreground typography remains crisp at 4K, while ensuring the `纯图赏景` toggle lets teachers view the unobstructed background artwork at any time.
+
+### 7. Student-Facing Purity and Classroom Pacing (Presentation Mechanics Only)
 
 - **No fabricated teacher prompts on student slides**: Never invent or display AI meta-instructions (such as "guide students to click...") on the main student screen. If the source deck includes speaker notes or teacher scripts, preserve them verbatim inside the collapsed teacher-notes drawer rather than rewriting or discarding them.
 - **Reveal after oral questioning (visibility only)**: On imagery analysis, guided questioning, and exercise slides, control display state by keeping explanations and answers collapsed by default—clicking an imagery term switches only the visual scene, and clicking the reveal card animates the exact original analysis in after discussion.
@@ -89,6 +110,7 @@ All visual treatments below are presentation containers for the existing source 
 Before handing over any HTML courseware file, verify:
 
 - **Text fidelity**: All visible, revealable, and drawer text matches the original source material verbatim—zero unrequested rewrites, summaries, fabrications, or deletions.
+- **Targeted illustrations (`配图`)**: Every user-selected slide and every requested sentence/animation step has its own real embedded `data:image/...;base64,` background image, switches smoothly without flashing, leaves unselected slides untouched, and preserves legible foreground text contrast.
 - Every referenced background image key has a real embedded `data:image/...;base64,` payload and the file renders 100% offline.
 - No permanent topbar or fullscreen footer steals vertical space; the floating settings popover opens and closes cleanly.
 - Enlarging fonts causes smooth vertical scrolling and displays the floating scroll-down hint until scrolled to the bottom.
@@ -98,6 +120,8 @@ Before handing over any HTML courseware file, verify:
 
 - **Shortening or rewriting text to fit a layout**: Treating visual minimalism as permission to trim, paraphrase, or "polish" original lesson copy violates teaching fidelity (especially in literature, poetry, and exercises). Never alter source wording to reduce density—use calibrated typography scaling and vertical overflow scrolling instead.
 - **Inventing slide titles or instructional fluff**: Adding unrequested section headers, subtitles, or coaching prompts pollutes the source material. Keep added strings strictly limited to minimal UI control labels.
+- **Baked-in text inside generated illustrations**: Image models often paint garbled Chinese characters or captions when prompted with poetry or lesson quotes. Always prompt for pure, text-free scenery/illustrations so the image serves cleanly as a background under the real HTML text.
+- **Flashing during per-sentence/per-step background switches**: Abruptly replacing a single element's `background-image` causes visible flicker on large classroom screens. Cross-fade between stacked background layers (using pre-embedded Base64 URIs and CSS `opacity` transitions) for seamless switching.
 - **Flex height clipping**: Putting `display: flex` on `.stage-wrap` with `overflow: hidden` on `.slide-card` silently clips enlarged text instead of scrolling. Always use `display: block; overflow-y: auto` on the wrapper and `height: auto; overflow-y: visible` on the slide.
 - **Google Drive HTML conversion**: Uploading HTML with `mime_type: text/html` via Drive API auto-converts it into a Google Doc and strips all CSS and JavaScript. Keep raw `.html` files on local disk or upload with a non-converted MIME type when Drive delivery is required.
 - **Portrait photo distortion**: Placing a vertical author portrait into a full-width `object-fit: cover` container crops off the face on 16:9 screens. Anchor portrait photos to the right 45% to 50% with `object-position: center 15%` and a soft horizontal `mask-image` fade.
