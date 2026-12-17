@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{TITLE}}</title>
+  <style id="baseCoursewareCss">
+{{BASE_CSS}}
+  </style>
+  <style id="customCoursewareCss">
+{{CUSTOM_CSS}}
+  </style>
+</head>
+<body data-theme="{{THEME}}" data-deck-id="{{DECK_ID}}">
+  <audio id="globalAudio" preload="auto"{{AUDIO_SRC_ATTR}}></audio>
+
+  <main id="stageWrap">
+{{SLIDES_HTML}}
+  </main>
+
+  <nav class="deck-hud-dock" aria-label="课堂导航栏">
+    <button type="button" class="hud-btn" id="hudPrevBtn" title="上一步 / 上一页 (←)">←</button>
+    <span class="hud-counter" id="hudPageCounter">1 / 1</span>
+    <button type="button" class="hud-btn" id="hudNextBtn" title="下一步 / 下一页 (→)">→</button>
+    <button type="button" class="hud-btn" id="hudNoteBtn" title="教师备注抽屉 (N)">注</button>
+    <button type="button" class="hud-btn" id="hudSettingsBtn" title="页面管理与设置">⚙</button>
+  </nav>
+
+  <aside class="teacher-note-drawer" id="teacherNoteDrawer" hidden aria-live="polite"></aside>
+
+  <div class="settings-popover" id="settingsPopover" hidden>
+    <div class="settings-section">
+      <div class="settings-sec-head">
+        <span>页面管理与目录（闭眼可跳过）</span>
+        <button type="button" class="open-sorter-btn" id="openSlideSorterBtn">调整页面顺序</button>
+      </div>
+      <div class="outline-list" id="outlineContainer"></div>
+    </div>
+    <div class="settings-section">
+      <div class="settings-sec-head"><span>课堂视图与离线固化工具</span></div>
+      <div class="settings-tool-grid">
+        <button type="button" class="settings-action-btn" id="pureSceneToggleBtn">纯图赏景 (V)</button>
+        <button type="button" class="settings-action-btn" id="fontScaleCycleBtn">字号缩放 (100%)</button>
+        <button type="button" class="settings-action-btn" id="resetDeckStepsBtn">重置本课互动</button>
+        <button type="button" class="settings-action-btn" id="exportOfflineBtn">导出离线单文件</button>
+        <button type="button" class="settings-action-btn is-accent" id="importAndExportBtn" style="grid-column: 1 / -1;">🖼 导入 images 配图并导出单文件</button>
+      </div>
+      <input type="file" id="importSlotImagesInput" multiple accept="image/*" hidden />
+    </div>
+  </div>
+
+  <div class="slide-sorter-modal" id="slideSorterModal" hidden role="dialog" aria-modal="true" aria-labelledby="sorterModalTitle">
+    <header class="sorter-topbar">
+      <div class="sorter-title-group">
+        <h2 id="sorterModalTitle">调整页面顺序</h2>
+        <span class="sorter-sub-hint">按住缩略图拖拽换位，或选中卡片使用“← / →”微调</span>
+      </div>
+      <div class="sorter-top-actions">
+        <button type="button" class="sorter-ghost-btn" id="sorterResetDefaultBtn">恢复默认顺序</button>
+        <button type="button" class="sorter-ghost-btn" id="sorterCloseBtn">返回课件 ✕</button>
+      </div>
+    </header>
+
+    <div class="sorter-save-banner" id="sorterSaveBanner" hidden role="status" aria-live="polite">
+      <span id="sorterSaveMsg">页面顺序已调整，请点击右侧【保存顺序】使修改生效！</span>
+      <div class="sorter-save-actions">
+        <button type="button" class="sorter-ghost-btn" id="sorterDiscardDraftBtn">撤销本次调整</button>
+        <button type="button" class="sorter-primary-save-btn" id="sorterCommitSaveBtn">保存顺序</button>
+      </div>
+    </div>
+
+    <div class="sorter-exit-guard" id="sorterExitGuard" hidden role="alertdialog" aria-label="未保存提醒">
+      <span>当前调整后的页面顺序尚未保存，是否先保存再返回？</span>
+      <div class="sorter-save-actions">
+        <button type="button" class="sorter-primary-save-btn" id="guardSaveAndExitBtn">保存并返回</button>
+        <button type="button" class="sorter-danger-btn" id="guardDiscardAndExitBtn">放弃修改</button>
+        <button type="button" class="sorter-ghost-btn" id="guardCancelExitBtn">继续调整</button>
+      </div>
+    </div>
+
+    <div class="sorter-saved-toast" id="sorterSavedToast" hidden>
+      ✓ 新页面顺序已保存生效！（如需拷贝到其他电脑使用，可在 ⚙ 设置中点击“导出离线单文件”永久固化）
+    </div>
+
+    <div class="sorter-grid-scroll">
+      <div class="sorter-thumb-grid" id="sorterThumbGrid"></div>
+    </div>
+  </div>
+
+  <script id="embeddedImagesData" type="application/json">{{EMBEDDED_IMAGES_JSON}}</script>
+  <script id="atmosphereEngineJs">
+{{ATMO_JS}}
+  </script>
+  <script id="deckRuntimeJs">
+{{RUNTIME_JS}}
+  </script>
+  <script id="customCoursewareJs">
+{{CUSTOM_JS}}
+  </script>
+</body>
+</html>
