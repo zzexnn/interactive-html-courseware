@@ -36,7 +36,10 @@ VALID_THEMES = {
 BANNED_QUESTION_PREFIXES = (
     "【破题设问】", "【阅读任务】", "【思辨议题】", "【课堂情境】", "【合作探究】", "【核心问题】",
     "追问：", "核心追问：", "问题一：", "问题二：", "问题三：", "任务一：", "任务二：",
+    "课堂设问：", "设问：",
 )
+
+BANNED_META_EYEBROW_LABELS = ("设问", "课堂设问", "问题一", "问题二", "问题三")
 
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
@@ -120,6 +123,19 @@ def audit_slides_html(slides_html: str) -> list[str]:
         for bad in BANNED_QUESTION_PREFIXES:
             if bad in q_text:
                 warnings.append(f"Question header contains banned prefix '{bad}': {q_text}")
+    bare_num_cues = re.findall(r'<span[^>]*class="[^"]*slot-cue-num[^"]*"[^>]*>\s*\d+\s*</span>', slides_html)
+    if bare_num_cues:
+        warnings.append(
+            f"Found {len(bare_num_cues)} bare numeric .slot-cue-num badge(s) (e.g. 1/2/3). Replace with concise non-spoiler semantic prompt cues (e.g. 第一段, 朝景, 春, 第一重, 总结)."
+        )
+    for eb_match in re.finditer(r'class="[^"]*eyebrow-tag[^"]*"[^>]*>([\s\S]*?)</span>', slides_html):
+        eb_text = re.sub(r"<[^>]+>", "", eb_match.group(1)).strip()
+        if eb_text in BANNED_META_EYEBROW_LABELS:
+            warnings.append(f"Found banned meta eyebrow tag '{eb_text}'. Remove mechanical question meta-labels or use discipline-authentic section phrasing.")
+    for flex_match in re.finditer(r'<div[^>]*style="[^"]*display\s*:\s*flex[^"]*"[^>]*>([^<]*(?:<(?:strong|span)\b[^>]*>[^<]*</(?:strong|span)>[^<]*)+)</div>', slides_html):
+        if re.search(r"[\u4e00-\u9fff]", re.sub(r"<[^>]+>", "", flex_match.group(1))):
+            if re.search(r"[\u4e00-\u9fff]", re.sub(r"<(?:strong|span)\b[^>]*>.*?</(?:strong|span)>", "", flex_match.group(1))):
+                warnings.append("Detected inline display:flex directly on a mixed-text container (causes misaligned Chinese characters). Keep text containers display:block and align with outer grid/flex wrappers.")
     return warnings
 
 
