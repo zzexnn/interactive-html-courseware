@@ -104,6 +104,10 @@ body.high-contrast { --ink-primary: #0B0D0E; --card-surface: rgba(255, 255, 255,
 #stageWrap {
   position: relative; width: 100vw; height: 100vh;
   overflow-x: hidden; overflow-y: auto; scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+}
+body:not(.junior-editing) #stageWrap {
+  touch-action: pan-y pinch-zoom;
 }
 .slide-card {
   font-size: var(--fs-body); line-height: 1.45;
@@ -437,8 +441,6 @@ ruby rt { font-family: var(--font-sans); font-size: calc(24px * var(--scale)); c
   border: 1px solid rgba(var(--ink-rgb), 0.14); border-radius: calc(16px * var(--scale));
   padding: calc(22px * var(--scale)) calc(28px * var(--scale)); transition: opacity 280ms ease;
 }
-body.pure-scene-view .slide-card.is-active .scene-soft-veil,
-body.pure-scene-view .slide-card.is-active .slide-stage-shell { opacity: 0; pointer-events: none; }
 
 /* 7. Tactile Non-Spoiler Semantic Prompt .reveal-slot */
 .reveal-slot {
@@ -533,6 +535,8 @@ body[data-theme="modern-editorial"] .slot-body { font-family: var(--font-sans); 
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
 }
 .open-sorter-btn { background: #104E43; color: #FFF; border-color: #104E43; }
+#fullscreenTip { margin-top: 8px; font-size: 14px; line-height: 1.5; }
+.settings-action-btn { min-height: 40px; }
 .settings-action-btn.is-active { background: #E7F3EF; border-color: #104E43; color: #104E43; }
 .settings-action-btn.is-accent { background: #FFF5E8; border-color: #C97A1E; color: #7A4306; }
 .settings-tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

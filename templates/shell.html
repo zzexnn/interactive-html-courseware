@@ -37,14 +37,15 @@
       <div class="outline-list" id="outlineContainer"></div>
     </div>
     <div class="settings-section">
-      <div class="settings-sec-head"><span>课堂视图与离线固化工具</span></div>
+      <div class="settings-sec-head"><span>放映与离线导出</span></div>
       <div class="settings-tool-grid">
-        <button type="button" class="settings-action-btn" id="pureSceneToggleBtn">纯图赏景 (V)</button>
+        <button type="button" class="settings-action-btn" id="fullscreenToggleBtn" aria-pressed="false">全屏放映 (F)</button>
         <button type="button" class="settings-action-btn" id="fontScaleCycleBtn">字号缩放 (100%)</button>
         <button type="button" class="settings-action-btn" id="resetDeckStepsBtn">重置本课互动</button>
         <button type="button" class="settings-action-btn" id="exportOfflineBtn">导出离线单文件</button>
         <button type="button" class="settings-action-btn is-accent" id="importAndExportBtn" style="grid-column: 1 / -1;">🖼 导入 images 配图并导出单文件</button>
       </div>
+      <div id="fullscreenTip" role="status" hidden></div>
       <input type="file" id="importSlotImagesInput" multiple accept="image/*" hidden />
     </div>
   </div>

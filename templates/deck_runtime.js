@@ -213,14 +213,20 @@
         };
         stepEl.addEventListener('click', toggle);
         stepEl.addEventListener('keydown', (e) => {
-          if (!stepEl.matches('button') && e.target === stepEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); toggle(e); }
+          if (e.target !== stepEl || (e.key !== 'Enter' && e.key !== ' ')) return;
+          if (e.repeat) { e.preventDefault(); return; }
+          if (!stepEl.matches('button')) { e.preventDefault(); e.stopPropagation(); toggle(e); }
         });
       });
 
       slideEl.querySelectorAll('.kw-token').forEach((tok) => {
         tok.addEventListener('click', (e) => { e.stopPropagation(); tok.classList.toggle('is-open'); });
         tok.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); tok.classList.toggle('is-open'); }
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!e.repeat) tok.classList.toggle('is-open');
+          }
         });
       });
 
@@ -378,6 +384,8 @@
     };
 
     const stepForward = () => {
+      if (!noteDrawer.hidden) syncNoteDrawer();
+      settingsPopover.hidden = true;
       const curSlide = slideMap.get(currentSlideId);
       const nextStep = getOrderedSteps(curSlide).find((el) => !el.classList.contains('is-step-shown'));
       if (nextStep) {
@@ -389,6 +397,8 @@
     };
 
     const stepBackward = () => {
+      if (!noteDrawer.hidden) syncNoteDrawer();
+      settingsPopover.hidden = true;
       const curSlide = slideMap.get(currentSlideId);
       const shown = getOrderedSteps(curSlide).filter((el) => el.classList.contains('is-step-shown'));
       if (shown.length > 0) {
@@ -437,12 +447,44 @@
       toggleNotes();
     });
 
-    const pureBtn = document.getElementById('pureSceneToggleBtn');
-    const togglePureScene = () => {
-      const on = document.body.classList.toggle('pure-scene-view');
-      if (pureBtn) pureBtn.classList.toggle('is-active', on);
-    };
-    pureBtn?.addEventListener('click', togglePureScene);
+    const fullscreenBtn = document.getElementById('fullscreenToggleBtn');
+    const fullscreenTip = document.getElementById('fullscreenTip');
+    const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+    function syncFullscreen() {
+      const on = !!fullscreenElement();
+      fullscreenBtn.textContent = on ? '退出全屏 (F)' : '全屏放映 (F)';
+      fullscreenBtn.setAttribute('aria-pressed', String(on));
+      fullscreenBtn.classList.toggle('is-active', on);
+      fullscreenTip.hidden = true;
+      updateViewportScale();
+    }
+    function fullscreenFailed() {
+      settingsPopover.hidden = false;
+      fullscreenTip.textContent = fullscreenElement()
+        ? '请按 Esc 退出全屏。'
+        : '当前窗口无法全屏。请用浏览器单独打开课件，或从浏览器菜单进入全屏。';
+      fullscreenTip.hidden = false;
+      fullscreenTip.scrollIntoView?.({ block: 'nearest' });
+    }
+    async function toggleFullscreen() {
+      const leaving = !!fullscreenElement();
+      const target = leaving ? document : document.documentElement;
+      const action = leaving ? document.exitFullscreen || document.webkitExitFullscreen
+        : target.requestFullscreen || target.webkitRequestFullscreen;
+      if (!action) return fullscreenFailed();
+      settingsPopover.hidden = true;
+      try {
+        await action.call(target);
+      } catch {
+        fullscreenFailed();
+      }
+    }
+    fullscreenBtn.addEventListener('click', toggleFullscreen);
+    for (const prefix of ['', 'webkit']) {
+      document.addEventListener(prefix + 'fullscreenchange', syncFullscreen);
+      document.addEventListener(prefix + 'fullscreenerror', fullscreenFailed);
+    }
+    syncFullscreen();
 
     function resetClassroom() {
       if (synthSpeaking && window.speechSynthesis) window.speechSynthesis.cancel();
@@ -469,8 +511,6 @@
         });
         syncStepDots(s);
       });
-      document.body.classList.remove('pure-scene-view');
-      pureBtn?.classList.remove('is-active');
       syncNoteDrawer();
       if (settingsPopover) settingsPopover.hidden = true;
       stageContainer.scrollTop = 0;
@@ -679,44 +719,94 @@
       });
     }
 
-    /* Keyboard & Touch Swipe Navigation */
-    document.addEventListener('keydown', (e) => {
-      if (sorterModal && !sorterModal.hidden) return;
-      if (e.target.closest('input, textarea, select, [contenteditable="true"], video, audio')) return;
-      if (e.key === 'Escape') {
-        if (settingsPopover) settingsPopover.hidden = true;
+    /* Presentation controls share the same reveal order as the HUD. */
+    const editing = () => document.body.classList.contains('junior-editing');
+    const inControl = el => el.isContentEditable ||
+      el.closest('input, textarea, select, video, audio, [role="textbox"], [role="slider"], [contenteditable]:not([contenteditable="false"])');
+    const forwardKeys = ['ArrowRight', 'ArrowDown', 'PageDown', 'MediaTrackNext'];
+    const backKeys = ['ArrowLeft', 'ArrowUp', 'PageUp', 'MediaTrackPrevious', 'Backspace'];
+    document.addEventListener('keydown', e => {
+      const target = e.target instanceof Element ? e.target : document.body;
+      if (!sorterModal.hidden || editing() || e.defaultPrevented || e.isComposing ||
+          e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || inControl(target)) return;
+      const key = e.key && e.key !== 'Unidentified' ? e.key : e.code;
+      if (key === 'Escape') {
+        settingsPopover.hidden = true;
         syncNoteDrawer();
         return;
       }
-      if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.target.closest('button, [role="button"], .kw-token, summary'))) {
-        e.preventDefault(); stepForward();
-      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
-        e.preventDefault(); stepBackward();
-      } else if (e.key === 'v' || e.key === 'V') {
-        togglePureScene();
-      } else if (e.key === 'n' || e.key === 'N') {
-        toggleNotes();
+      const activate = [' ', 'Space', 'Spacebar', 'Enter'].includes(key);
+      if (activate && target.closest('button, [role="button"], .kw-token, summary, a[href]')) {
+        if (e.repeat) e.preventDefault();
+        return;
       }
+      let action;
+      if (activate || forwardKeys.includes(key)) action = stepForward;
+      else if (backKeys.includes(key)) action = stepBackward;
+      else if (key === 'f' || key === 'F') action = toggleFullscreen;
+      else if (key === 'n' || key === 'N') action = toggleNotes;
+      if (!action) return;
+      e.preventDefault();
+      if (!e.repeat) action();
     });
 
+    // Prefer pointer events on touchscreens. Never handle the same gesture twice.
     let swipe = null;
-    const inPlayer = e => !!e.target.closest('video, audio, input, textarea, select, [contenteditable="true"]');
-    stageContainer.addEventListener('touchstart', (e) => {
-      swipe = e.touches.length === 1 && !inPlayer(e) ? e.touches[0] : null;
-    }, { passive: true });
-    stageContainer.addEventListener('touchcancel', () => { swipe = null; }, { passive: true });
-    stageContainer.addEventListener('touchend', (e) => {
+    let suppressClickUntil = 0;
+    const cancelSwipe = () => { swipe = null; };
+    const canSwipe = () => sorterModal.hidden && settingsPopover.hidden && !editing() &&
+      (window.visualViewport?.scale || 1) <= 1;
+    function beginSwipe(e, point, id) {
+      if (!canSwipe() || e.defaultPrevented || inControl(e.target) ||
+          e.target.closest('[data-no-swipe], [draggable="true"], a[href], button:not([data-step]), .kw-token')) return;
+      swipe = { id, x: point.clientX, y: point.clientY };
+    }
+    function finishSwipe(e, point, id) {
       const start = swipe;
-      swipe = null;
-      if (!start || inPlayer(e) || e.touches.length || e.changedTouches.length !== 1) return;
-      const end = e.changedTouches[0];
-      if (end.identifier !== start.identifier) return;
-      const dx = end.clientX - start.clientX;
-      const dy = end.clientY - start.clientY;
-      if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-        if (dx < 0) stepForward(); else stepBackward();
-      }
-    }, { passive: true });
+      cancelSwipe();
+      if (!start || start.id !== id || !canSwipe() || e.defaultPrevented) return;
+      const dx = point.clientX - start.x;
+      const dy = point.clientY - start.y;
+      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      if (e.cancelable) e.preventDefault();
+      suppressClickUntil = performance.now() + 500;
+      if (dx > 0) stepForward(); else stepBackward();
+    }
+    // A swipe starting on a reveal must not also toggle it on release.
+    stageContainer.addEventListener('click', e => {
+      if (!e.detail || performance.now() >= suppressClickUntil) return;
+      suppressClickUntil = 0;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    if (window.PointerEvent) {
+      document.addEventListener('pointerdown', e => {
+        suppressClickUntil = 0;
+        if (swipe || !e.isPrimary) {
+          cancelSwipe();
+          return;
+        }
+        if (e.button === 0 && (e.pointerType === 'touch' || e.pointerType === 'pen') &&
+            stageContainer.contains(e.target)) beginSwipe(e, e, e.pointerId);
+      }, true);
+      document.addEventListener('pointerup', e => finishSwipe(e, e, e.pointerId), true);
+      document.addEventListener('pointercancel', cancelSwipe, true);
+    } else {
+      document.addEventListener('touchstart', e => {
+        cancelSwipe();
+        suppressClickUntil = 0;
+        if (e.touches.length === 1 && stageContainer.contains(e.target)) {
+          beginSwipe(e, e.touches[0], e.touches[0].identifier);
+        }
+      }, { capture: true, passive: true });
+      document.addEventListener('touchcancel', cancelSwipe, true);
+      document.addEventListener('touchend', e => {
+        if (e.touches.length || e.changedTouches.length !== 1) return cancelSwipe();
+        finishSwipe(e, e.changedTouches[0], e.changedTouches[0].identifier);
+      }, { passive: false });
+    }
+    window.addEventListener('blur', cancelSwipe);
+    document.addEventListener('cw:slidechange', cancelSwipe);
 
     // Reflect restored visibility in the DOM as well as the local storage cache.
     committedOrder.forEach(id => {

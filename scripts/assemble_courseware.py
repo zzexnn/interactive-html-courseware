@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ENGINE_API = 2
-PAIR_VERSION = "2.1.0"
+PAIR_VERSION = "2.1.1"
 FONT_RULES = {"floor":40, "body":43, "literary":54, "question-title":38, "slide-title":35, "cover":82}
 
 
@@ -40,11 +40,11 @@ def check_templates():
 
 TEMPLATE_DIGESTS = {
     "atmosphere_engine.js": "22f244ebd22593f97285a5c6e27ed4eda342c140e8368b6de0866b9ce6cdf953",
-    "base_courseware.css": "55f98c66d7105a3d31c1d6db00ef63ce0cd543d9c3b326295aaeb5978b3c6a3b",
-    "deck_runtime.js": "25dda196f4494d14c9908d2727adfed82f6ec500c236b6a7a0bdb95d5c13b762",
+    "base_courseware.css": "00c924a65dca4884297d4a52c3533152ce44edf6d19f3233245933cf1d9f39df",
+    "deck_runtime.js": "50e6340789af919769fd9080c72e319404fd752edbb743ab750a0b3e97c4ffd8",
     "layout_check.html": "708db4ba098a4554061d68c7d8231553ad4b7c045bbfd3d1cf677e7a049585ab",
     "layout_check.js": "387c49b49d4b12f49cfba0ab8b297c96c14c04cc94374e537fbcfb399914c651",
-    "shell.html": "8d3f763bdec56543b25ee3918bd22aa09e00ddc6f827d7ccd15762366e09cbf0"
+    "shell.html": "619ef2dd28425a1780af183df955726f50204948e19b3bd07124bb3c2b76181b"
 }
 
 VALID_THEMES = {
