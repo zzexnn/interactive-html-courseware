@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>课件投屏检查</title>
+<style>
+body{font:18px/1.65 system-ui,sans-serif;color:#203934;background:#f7f6ef;margin:6vh auto;max-width:56rem;padding:1em}
+h1{margin:0}p{color:#52615c}li{padding:.5em;border-top:1px solid #ced8cf}strong{color:#12584a}
+iframe{position:fixed;left:0;top:0;clip-path:inset(0 99.99% 99.99% 0);pointer-events:none;border:0}
+.bad{color:#922e1c}pre{font:inherit;white-space:pre-wrap}
+</style>
+<h1>课件投屏检查</h1>
+<p>按 1707×960 基准核查实际字号、可计算的正文对比度和缩放。图片、叠层、画布及动态文字仍需人工核验。逐页检查初始画面、每一步揭晓、文字切换、全部展开及重置。检查范围包括单屏高度、横向溢出、文字重叠、导航遮挡及预设揭晓区域的可见性。自定义动画、实际触控和教学内容须另行复核。</p>
+<strong id="progress" role="status">准备检查</strong>
+<ol id="results"></ol>
+<script>
+const markup={{PREVIEW_JSON}};
+const progress=document.getElementById('progress'),results=document.getElementById('results');
+async function check(width,height) {
+  progress.textContent='检查中　'+width+' × '+height;
+  const frame=document.createElement('iframe');
+  frame.sandbox='allow-scripts';
+  frame.width=width; frame.height=height; frame.setAttribute('aria-hidden','true');
+  const result=await new Promise(resolve=>{
+    function finish(data){clearTimeout(timer);window.removeEventListener('message',receive);frame.remove();resolve(data)}
+    function receive(e){
+      if(e.source===frame.contentWindow && e.data?.kind==='lesson-report') finish(e.data);
+    }
+    const timer=setTimeout(()=>finish({issues:['检查超时，请单独检查此尺寸']}),120000);
+    window.addEventListener('message',receive);
+    frame.srcdoc=markup;
+    document.body.append(frame);
+  });
+  const item=document.createElement('li');
+  const title=document.createElement('b');
+  title.textContent=width+' × '+height+'　'+(result.pages||0)+' 页　'+(result.states||0)+' 个状态';
+  item.append(title);
+  if (result.issues.length) {
+    item.className='bad';
+    const details=document.createElement('pre'); details.textContent=result.issues.join('\n'); item.append(details);
+  } else item.append('　通过');
+  results.append(item);
+  return result.issues.length;
+}
+(async()=>{
+  let total=0;
+  for (const w of [1280,1920,3840]) total+=await check(w,w*9/16);
+  progress.textContent=total?'检查完成　有 '+total+' 处需复核':'检查完成　三种分辨率均通过';
+  if(total) progress.className='bad';
+})()
+</script>
+</html>

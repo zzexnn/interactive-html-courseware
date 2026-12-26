@@ -1,25 +1,47 @@
-# interactive-html-courseware
+# 通用 HTML 课件接口
 
-面向 **4K 教室触控大屏与多分辨率笔记本** 的课堂交互式 HTML 课件导演与舞台引擎 Skill——站在**真实讲台授课教师视角**设计设问步进、防剧透无字暗示、依主题动态视觉造境、单屏饱满容量编排与全屏缩略图备课调序，并通过 **预置 4K 底座模板 + 分批写页组装（`assemble_courseware.py`）** 彻底根除单轮长输出流式超时。
+运行步骤见 [制作与验收](SKILL.md)。使用 Python 3.9 或以上版本，Windows 可用 `py -3`。Pillow 可用于图片压缩。通用工程无需学科计划文件。
 
-## 核心亮点
+## 工程示例
 
-1. **预置底座模板 + 分批极速组装（100% 告别 `5m0s` 超时）**：内置 [`templates/`](./templates/)（4K 双轨样式、HTML5 `<canvas>` 动态光影引擎、课堂运行时控制器）与 [`scripts/assemble_courseware.py`](./scripts/assemble_courseware.py)，模型只需分 3～4 个小批次编写页面内容（每次 `<= 300` 行），1 秒合成完整课件包。
-2. **最高视觉效果优先（单图探活 · 有额度不设上限 · 无额度转 HTML5 `<canvas>` 光影底座 + `images/` 补图包）**：
-   - 配额充足时，独立生成全课所需高清插画（不限张数、不拼合卷）；
-   - 明令禁止手搓丑陋冗长的具象 SVG，内置 12 套“代码视频级” **HTML5 `<canvas>` 实时云雾/丁达尔光束/四季粒子/红色星火/暖光散景/现代流光蓝图引擎（`data-atmo`）**；
-   - 配额耗尽（`429`）时 5 秒熔断，自动输出 `课件.html` + `images/` 空目录 + `配图生成清单.md`。用户生图存入 `images/`（`.png/.jpg/.jpeg/.webp` 免改后缀自动识别）按 `F5` 即刻生效，亦可在 `⚙` 设置中一键压缩固化为单个离线 `.html` 文件。
-3. **教师本位课堂交互与高质感排版**：
-   - **无剧透语义提示胶囊**：待揭晓区禁用机械数字 `1/2/3/4`，改用不剧透答案的语义提示词（如 `第一段`、`春/夏/秋/冬`、`第一重`、`总结`）；
-   - **全屏羽化背景舞台**：多图背景页全屏无框平铺、边缘羽化无缝衔接、未点开零蒙版遮挡、文字带框贴底保留 `>= 55%` 纯画幅；
-   - **无框辞书式排版与三层重点配色**：知识辨析页摒弃满屏套框，采用开放式辞书对览/双栏词条（题面直出、仅藏释义）与分色重点标注；
-   - **全局去“设问/课堂设问”元标签**、居中设问单行舒展、情景化入口按钮、【课堂小结】独立成页。
-4. **备课级页面管理**：全局控件收敛入右下角 `⚙` 设置，支持全页睁眼/闭眼跳过隐藏与独立全屏 `16:9` 缩略图拖拽调序工作台（含未保存提醒与离线导出固化）。
+manifest.json 可从以下配置起步。
 
-## 安装使用
-
-```bash
-npx skills add zzexnn/interactive-html-courseware
-# 或手动克隆
-git clone https://github.com/zzexnn/interactive-html-courseware.git ~/.agents/skills/interactive-html-courseware
+```json
+{"title":"观察与解释","deck_id":"observe-01","theme":"modern-editorial"}
 ```
+
+slides_01_open.html 的最小示例如下。
+
+```html
+<section class="slide-card" data-title="比较两组数据" data-guided>
+  <div class="slide-stage-shell">
+    <header class="slide-head-bar"><h2 class="slide-question-title">哪组数据变化更快？</h2></header>
+    <div class="slide-body-fill">
+      <p class="recite-passage">同一小时内，甲从 10 增至 16，乙从 20 增至 24。比较每小时的增加量。</p>
+      <div class="reveal-slot" role="button" tabindex="0" data-step="1">
+        <span class="slot-cue"><span class="slot-cue-num">核对计算</span></span>
+        <span class="slot-content" data-answer>甲增加 6，乙增加 4，甲更快。</span>
+      </div>
+    </div>
+  </div>
+</section>
+```
+
+## 可选配置
+
+- `slides_files` 指定页面文件次序，`audio_file` 指定跨页音频。相对路径以工程目录为准，`output_dir` 默认为 dist。
+- `theme` 支持 classical-jade、classical-frost、red-monument、warm-realism、stark-woodcut、modern-editorial。
+- `data-atmo` 可选 song-landscape、song-dawn、song-dusk、season-spring、season-summer、season-autumn、season-winter、frost-moon、red-monument、warm-cinema、stark-woodcut、modern-blueprint。
+- 为背景设置 `data-img-slot="cover"`，图片放入 images/cover.png 或对应的 JPG、JPEG、WebP 文件。manifest.json 的 image_slots 数组可为每个图位配置 slot、slide_label、usage、aspect_ratio、prompt_zh、prompt_en 和 local_file。明确填写 local_file 后只读取指定路径。图片不存在或为空时停止组装，修正路径后再运行。需要按图位名自动匹配或暂时留空时，省略 local_file。自动组装只读取工程 images/ 和工程根目录。放映时临时补到 dist/images/ 的图片须导入后导出，或先拷回工程 images/ 再组装，以免混入旧图。
+- `data-step` 用递增正整数，`data-guided` 用于需严格按顺序揭晓的页面。提示词指向已知材料。答案放在 .reveal-slot 的直接子元素 .slot-content 内。按 N 打开提示，展开详细备注时全班可见。按 V 切换赏景，设置里可隐藏、调序、导入图像和导出。
+- 自定义控件监听 `cw:slidechange` 和 `cw:reset`。公共样式、模板与脚本集中在 templates 目录。共用组装入口为 scripts/assemble_courseware.py 的 `assemble` 函数，接口版本为 2。调用方可通过 validate 在成品写入前核对已编号的页面。
+
+## 离线资源和版本
+
+- 文件名与默认 deck_id 保留完整标题，包括“·第一课时”等后缀。手动指定 output_html 时为每课时使用不同文件名。更换内嵌配图、修改课件内容或重新导出后，旧版缓存中的隐藏状态与页序不再覆盖新版设置。
+- 页面中 video、audio、source、img、track 的本地 src 和视频 poster 会按原文件内嵌。相对路径只从工程目录解析，指定输出目录的资源时须写明完整的相对路径。空跨页音频会中止组装。缺失、空文件、网络链接和 srcset 会中止组装。自定义 CSS、脚本动态加载的资源需另行内嵌，断网重开检查。翻页时暂停当前页的音视频，返回可手动续播。跨页音频保留播放状态。播放器内的横滑不触发翻页。
+- 通过 images 目录临时显示的图片，在浏览器中按图位名导入后再导出。核对导入数量及实际图位。重新组装时加 --qa 刷新投屏检查页，旧检查页不代表本次结果。
+
+## 配套与投屏检查
+
+本版为 2.1.0，使用 ENGINE_API 2。两端版本须相同。模板正文统一换行后校验，课程个性化样式和行为放在工程的 custom.css 和 custom.js。用语文组装器的 --check-pair 可独立检查配套。运行 --qa 后在浏览器打开工程内的 layout_check.html。问题标题、原文、译文、拼音、释义优先用内置组件。自定义页面可在相应文本容器写 data-reading-role="question"、"passage"、"translation"、"pinyin"、"gloss"。普通教学文字默认按 40px 下限检查。实测按 960 高等比折算，720p、1080p、2160p 正文对应下限分别为 30、45、90 CSS px。多分辨率通过后还需检查图片底纹、动态画面、SVG、画布和真实投屏。旧 HTML 已内嵌原模板，升级后需从原工程重新组装。

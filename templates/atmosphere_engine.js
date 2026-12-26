@@ -289,7 +289,7 @@
       if (idx >= candidates.length) return;
       const candidateUrl = candidates[idx++];
       const img = new Image();
-      img.onload = () => applyImageToHost(host, candidateUrl);
+      img.onload = () => applyImageToHost(host, store[slotName] || candidateUrl);
       img.onerror = tryNext;
       img.src = candidateUrl;
     };
@@ -310,8 +310,9 @@
       reader.onerror = reject;
       reader.onload = () => {
         const img = new Image();
-        img.onerror = () => resolve(reader.result);
+        img.onerror = () => reject(new Error(file.name));
         img.onload = () => {
+          try {
           const nw = img.naturalWidth || 1280, nh = img.naturalHeight || 720;
           const scale = Math.min(1, maxEdge / Math.max(nw, nh));
           const cw = Math.round(nw * scale), ch = Math.round(nh * scale);
@@ -322,6 +323,7 @@
           cctx.fillRect(0, 0, cw, ch);
           cctx.drawImage(img, 0, 0, cw, ch);
           resolve(c.toDataURL('image/jpeg', quality));
+          } catch (error) { reject(error); }
         };
         img.src = reader.result;
       };
@@ -332,20 +334,22 @@
   async function importFilesAndBake(fileList) {
     if (!fileList || !fileList.length) return 0;
     const store = getEmbeddedStore();
-    const slotHosts = Array.from(document.querySelectorAll('[data-img-slot]'));
+    const slotHosts = Array.from(document.querySelectorAll('#stageWrap [data-img-slot]'));
     const slotKeyLookup = new Map();
     slotHosts.forEach((h) => slotKeyLookup.set(h.dataset.imgSlot.toLowerCase(), h.dataset.imgSlot));
 
-    let matched = 0;
+    const updates = new Map();
     for (const file of Array.from(fileList)) {
-      const stem = normalizeStem(file.name);
-      const canonicalSlot = slotKeyLookup.get(stem) || stem;
-      const dataUri = await compressImageFileToDataUri(file);
-      store[canonicalSlot] = dataUri;
-      slotHosts
-        .filter((h) => h.dataset.imgSlot.toLowerCase() === stem)
-        .forEach((h) => applyImageToHost(h, dataUri));
-      if (slotKeyLookup.has(stem)) matched += 1;
+      const exact = file.name.replace(/\.[^.]+$/, '').trim().toLowerCase();
+      const slot = slotKeyLookup.get(exact) || slotKeyLookup.get(normalizeStem(file.name));
+      if (!slot || !/\.(?:png|jpe?g|webp)$/i.test(file.name)) continue;
+      if (updates.has(slot)) throw Error('同一图位选择了多张图片');
+      updates.set(slot, await compressImageFileToDataUri(file));
+    }
+    if (!updates.size) return 0;
+    for (const [slot, dataUri] of updates) {
+      store[slot] = dataUri;
+      slotHosts.filter(h => h.dataset.imgSlot === slot).forEach(h => applyImageToHost(h, dataUri));
     }
 
     let tag = document.getElementById('embeddedImagesData');
@@ -356,7 +360,7 @@
       document.body.appendChild(tag);
     }
     tag.textContent = JSON.stringify(store);
-    return matched;
+    return updates.size;
   }
 
   function initAtmosphereAndSlots() {

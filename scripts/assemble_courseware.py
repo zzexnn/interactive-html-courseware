@@ -1,28 +1,51 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-Chunked 4K Interactive HTML Courseware Assembler & Missing-Image Prompt Packager.
-
-Eliminates monolithic single-turn generation timeouts by stitching:
-  - Pre-built 4K base CSS + HTML5 <canvas> atmosphere engine + classroom runtime JS
-  - Batched slide fragments (slides_01_*.html, slides_02_*.html, ...)
-  - Optional lesson-specific custom.css & custom.js
-  - Available images (compressed & Base64-embedded) OR automatic `images/` folder
-    + `<title>_配图生成清单.md` when image generation quota is exhausted.
-"""
+"""Shared HTML courseware renderer. Both CLIs call assemble with a project directory."""
 
 from __future__ import annotations
 
 import argparse
+from html import escape
+from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
+import hashlib
 import base64
 import glob
 import io
 import json
 import mimetypes
-import os
 import re
 import sys
 from pathlib import Path
+
+ENGINE_API = 2
+PAIR_VERSION = "2.1.0"
+FONT_RULES = {"floor":40, "body":43, "literary":54, "question-title":38, "slide-title":35, "cover":82}
+
+
+def check_templates():
+    tpl = Path(__file__).resolve().parents[1] / "templates"
+    css = (tpl / "base_courseware.css").read_text(encoding="utf-8-sig")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    for role, px in FONT_RULES.items():
+        declarations = re.findall(rf"--fs-{role}\s*:\s*([^;}}]+)", css)
+        if [re.sub(r"\s+", "", x) for x in declarations] != [f"calc({px}px*var(--scale))"]:
+            raise ValueError(f"模板字号 --fs-{role} 应为 {px}px 随 --scale 缩放。请恢复配套模板。")
+    # The release pins all template contents, ignoring BOM and platform line endings.
+    for name, expected in TEMPLATE_DIGESTS.items():
+        text = (tpl / name).read_text(encoding="utf-8-sig")
+        if hashlib.sha256(text.encode("utf-8")).hexdigest() != expected:
+            raise ValueError(f"模板 {name} 与 {PAIR_VERSION} 不一致。请同步配套模板，定制放入工程 custom.css 或 custom.js。")
+
+
+TEMPLATE_DIGESTS = {
+    "atmosphere_engine.js": "22f244ebd22593f97285a5c6e27ed4eda342c140e8368b6de0866b9ce6cdf953",
+    "base_courseware.css": "55f98c66d7105a3d31c1d6db00ef63ce0cd543d9c3b326295aaeb5978b3c6a3b",
+    "deck_runtime.js": "25dda196f4494d14c9908d2727adfed82f6ec500c236b6a7a0bdb95d5c13b762",
+    "layout_check.html": "708db4ba098a4554061d68c7d8231553ad4b7c045bbfd3d1cf677e7a049585ab",
+    "layout_check.js": "387c49b49d4b12f49cfba0ab8b297c96c14c04cc94374e537fbcfb399914c651",
+    "shell.html": "8d3f763bdec56543b25ee3918bd22aa09e00ddc6f827d7ccd15762366e09cbf0"
+}
 
 VALID_THEMES = {
     "classical-jade",
@@ -64,7 +87,7 @@ def encode_image_to_data_uri(img_path: Path, max_edge: int = 1920, quality: int 
             im.save(buf, format="JPEG", quality=quality, optimize=True)
             b64 = base64.b64encode(buf.getvalue()).decode("ascii")
             return f"data:image/jpeg;base64,{b64}"
-    except Exception:
+    except ImportError:
         mime, _ = mimetypes.guess_type(str(img_path))
         mime = mime or "image/png"
         b64 = base64.b64encode(img_path.read_bytes()).decode("ascii")
@@ -84,12 +107,17 @@ def find_slot_image(slot: str, explicit_file: str, build_dir: Path, out_dir: Pat
     candidates: list[Path] = []
     if explicit_file:
         p = Path(explicit_file)
-        candidates.append(p if p.is_absolute() else build_dir / p)
-    for base in (build_dir / "images", build_dir, out_dir / "images"):
+        path = p if p.is_absolute() else build_dir / p
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"图位 {slot} 指定的图片不存在或为空 {path}。请修正 local_file，未使用其他同名图片。")
+        return path
+    for base in (build_dir / "images", build_dir):
         for ext in IMG_EXTS:
             candidates.append(base / f"{slot}{ext}")
     for c in candidates:
         if c.is_file():
+            if not c.stat().st_size:
+                raise ValueError(f"图位 {slot} 图片为空 {c}")
             return c
     return None
 
@@ -114,7 +142,7 @@ def audit_slides_html(slides_html: str) -> list[str]:
     warnings: list[str] = []
     for svg_match in re.finditer(r"<svg\b[\s\S]*?</svg>", slides_html, flags=re.IGNORECASE):
         lines = svg_match.group(0).count("\n") + 1
-        if lines > 35:
+        if lines > 30:
             warnings.append(
                 f"Found large inline <svg> ({lines} lines). Avoid hand-coding complex representational SVGs; use data-atmo Canvas presets + data-img-slot instead."
             )
@@ -147,22 +175,15 @@ def build_prompt_markdown(
 ) -> str:
     missing = [s for s in all_slots if s["slot"] not in embedded_slots]
     lines = [
-        f"# 《{title}》课件配图生成清单与热替换指南",
+        f"# 《{title}》课件配图清单",
         "",
-        f"> 当前课件 [`{html_filename}`](./{html_filename}) 已启用 **HTML5 `<canvas>` 动态光影意境舞台**，即使暂未放入图片也可直接流畅授课（无任何裂图图标）。",
-        "> 如需补齐高清插画以达到最佳视觉效果，请按以下三步操作：",
+        f"配图对应 [{html_filename}](./<{html_filename}>)。先核对下表中的图位和用途。",
         "",
-        "## 一、补图与生效方式（免改代码、免转格式）",
+        "1. 按需要补齐缺图，每张图使用表内文件名，可选 PNG、JPG、JPEG 或 WebP 格式。",
+        "2. 将图片放在课件同级的 images 目录，刷新后查看未内嵌的图位。",
+        "3. 如需替换已有图或拷贝到其他设备，请在设置中导入配图并导出单文件，离线重开核对。",
         "",
-        "1. **生成图片**：复制下方每张配图对应的 **中文 Prompt** 或 **英文 Prompt**，在任意生图工具（即梦、豆包、Midjourney、Nano Banana 等）中按推荐比例生成图片。",
-        "2. **保存到 `images/` 文件夹**：将下载的图片按指定的 **保存文件名** 放入与 HTML 同级的 `images/` 文件夹内（**`.png` / `.jpg` / `.jpeg` / `.webp` 后缀均可自动识别**，无需手动转换图片格式，例如 `cover_pavilion.png` 或 `cover_pavilion.jpg` 均可）。",
-        "3. **刷新生效或导出单文件**：",
-        "   - **本机直接授课**：回到浏览器按 `F5` 刷新，高清配图将自动替换默认背景；",
-        "   - **打包单个 `.html` 拷入 U 盘**：点击课件右下角 `⚙` 设置 → **`🖼 导入 images 配图并导出单文件`**，框选 `images/` 中的全部图片，浏览器会自动压缩并将所有图片转成 Base64 焊入单个离线 HTML 文件中下载。",
-        "",
-        "---",
-        "",
-        "## 二、全课配图总览表",
+        "## 配图总览",
         "",
         "| 序号 | 保存文件名（放入 `images/`） | 所属页面 | 推荐比例 | 画面用途 | 当前状态 |",
         "| :---: | :--- | :--- | :---: | :--- | :---: |",
@@ -175,7 +196,7 @@ def build_prompt_markdown(
             f"| {idx} | `{slot}.png` *(或 .jpg/.webp)* | {item.get('slide_label', '-')} | `{item.get('aspect_ratio', '16:9')}` | {item.get('usage', '-')} | {status} |"
         )
 
-    lines.extend(["", "---", "", f"## 三、待生成配图详细 Prompt（共 {len(missing)} 张）", ""])
+    lines.extend(["", f"## 待补配图提示词（共 {len(missing)} 张）" if missing else "## 全部配图提示词", ""])
 
     target_list = missing if missing else all_slots
     for idx, item in enumerate(target_list, 1):
@@ -194,40 +215,99 @@ def build_prompt_markdown(
             "",
         ])
         if prompt_zh:
-            lines.extend(["**中文生图 Prompt（可直接复制）：**", "```text", prompt_zh, "```", ""])
+            lines.extend(["**中文提示词**", "```text", prompt_zh, "```", ""])
         if prompt_en:
-            lines.extend(["**English Prompt (for Midjourney / Flux / Nano Banana):**", "```text", prompt_en, "```", ""])
+            lines.extend(["**英文提示词**", "```text", prompt_en, "```", ""])
 
     return "\n".join(lines).rstrip() + "\n"
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Assemble chunked 4K interactive HTML courseware.")
-    parser.add_argument("--build-dir", required=True, help="Directory containing manifest.json and slide HTML chunks.")
-    parser.add_argument("--manifest", default="manifest.json", help="Manifest filename inside build-dir (default: manifest.json).")
-    parser.add_argument("--always-emit-prompts", action="store_true", help="Always emit prompt markdown even if all images are embedded.")
-    args = parser.parse_args()
+class LocalMedia(HTMLParser):
+    """Inline static page assets without rewriting user text, scripts, or CSS."""
+    fields = {"audio": {"src"}, "video": {"src", "poster"}, "source": {"src"},
+              "img": {"src"}, "track": {"src"}}
+    attr_re = re.compile(r"""([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]*))?""")
 
-    build_dir = Path(args.build_dir).resolve()
-    manifest_path = Path(args.manifest) if Path(args.manifest).is_absolute() else build_dir / args.manifest
-    if not manifest_path.is_file():
-        print(f"[ERROR] Manifest not found: {manifest_path}", file=sys.stderr)
-        return 1
+    def __init__(self, base):
+        super().__init__(convert_charrefs=False)
+        self.base = base
+        self.edits = []
+        self.cache = {}
 
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    def uri(self, source):
+        if not source:
+            raise ValueError("媒体地址为空，请填写本地路径")
+        url = urlsplit(source)
+        if url.netloc or (url.scheme and not Path(source).is_absolute()):
+            raise ValueError(f"离线媒体须提供本地文件或 data URI，当前为 {source}")
+        name = Path(source) if Path(source).is_absolute() else Path(unquote(url.path))
+        path = self.base / name
+        if not path.is_file() or not path.stat().st_size:
+            raise ValueError(f"媒体文件不存在或为空 {source}")
+        if path not in self.cache:
+            mime = mimetypes.guess_type(path.name)[0] or ""
+            mime = {".m4a":"audio/mp4", ".vtt":"text/vtt", ".m4v":"video/mp4"}.get(path.suffix.lower(), mime)
+            if not (mime.startswith(("image/", "audio/", "video/")) or mime == "text/vtt"):
+                raise ValueError(f"无法识别媒体格式 {source}")
+            self.cache[path] = f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+        return self.cache[path]
+
+    def handle_starttag(self, tag, attrs):
+        if tag not in self.fields:
+            return
+        raw = self.get_starttag_text()
+        line, column = self.getpos()
+        offset = self.lines[line - 1] + column
+        values = dict(attrs)
+        if "srcset" in values:
+            raise ValueError("离线课件请将 srcset 改为单个 src，或使用图片槽位")
+        if tag in ("img", "track", "source") and not values.get("src"):
+            raise ValueError(f"{tag} 缺少 src")
+        if not self.fields[tag].intersection(values):
+            return
+        for token in self.attr_re.finditer(raw, len(tag)+1):
+            key = token[1].lower()
+            if key not in self.fields[tag]:
+                continue
+            src = values.pop(key, None)
+            if not src or not token[2]:
+                raise ValueError(f"无效或重复的媒体属性 {tag} {key}")
+            if src.lower().startswith("data:"):
+                if not src.partition(",")[2].strip():
+                    raise ValueError(f"{tag} 的内嵌媒体为空")
+                continue
+            self.edits.append((offset+token.start(2), offset+token.end(2), '"' + self.uri(src) + '"'))
+
+    def inline(self, html):
+        self.lines = [0] + [m.end() for m in re.finditer("\n", html)]
+        self.feed(html)
+        self.close()
+        pieces, last = [], 0
+        for a, b, value in self.edits:
+            pieces.extend((html[last:a], value))
+            last = b
+        return "".join(pieces) + html[last:]
+
+
+def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=False, validate=None) -> int:
+    """Normalize pages, run caller checks before writing, and build the offline HTML and optional QA page."""
+    check_templates()
+    if not isinstance(manifest, dict):
+        raise ValueError("manifest.json 应为 JSON 对象")
+    if validate is None and (manifest.get("lesson_plan") or (build_dir / "lesson_plan.json").exists()):
+        raise ValueError("检测到教学计划。请使用 junior-chinese-courseware 的组装入口核对教案和评分。")
     skill_root = Path(__file__).resolve().parent.parent
     tpl_dir = skill_root / "templates"
 
     title = manifest.get("title") or "交互式课堂课件"
-    clean_title = re.sub(r"[\\/:*?\"<>|]", "_", title.split("·")[0].strip() or title)
+    clean_title = re.sub(r"[\\/:*?\"<>|]", "_", title.strip() or "交互式课堂课件")
     deck_id = manifest.get("deck_id") or clean_title
     theme = manifest.get("theme") or "classical-jade"
     if theme not in VALID_THEMES:
         print(f"[WARN] Unknown theme '{theme}', falling back to 'classical-jade'.")
         theme = "classical-jade"
 
-    out_dir = Path(manifest.get("output_dir") or (build_dir / "dist")).resolve()
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = (build_dir / (manifest.get("output_dir") or "dist")).resolve()
     out_html_name = manifest.get("output_html") or f"{clean_title}_交互式课件.html"
     prompt_doc_name = manifest.get("prompt_doc") or f"{clean_title}_配图生成清单.md"
 
@@ -248,26 +328,41 @@ def main() -> int:
         print(f"[ERROR] No slide HTML chunk files found in {build_dir}", file=sys.stderr)
         return 1
 
-    raw_slides = "\n\n".join(p.read_text(encoding="utf-8") for p in slide_files)
+    raw_slides = "\n\n".join(p.read_text(encoding="utf-8-sig") for p in slide_files)
     slides_html, slide_count = normalize_slide_ids(raw_slides)
+
+    if not slide_count:
+        raise ValueError("没有有效页面，未写入输出文件")
+    warnings = audit_slides_html(slides_html)
+    if validate is not None:
+        validate(slides_html, slide_count, warnings)
+
+    slides_html = LocalMedia(build_dir).inline(slides_html)
 
     # Custom CSS / JS
     custom_css_path = build_dir / (manifest.get("custom_css") or "custom.css")
     custom_js_path = build_dir / (manifest.get("custom_js") or "custom.js")
-    custom_css = custom_css_path.read_text(encoding="utf-8") if custom_css_path.is_file() else ""
-    custom_js = custom_js_path.read_text(encoding="utf-8") if custom_js_path.is_file() else ""
+    custom_css = custom_css_path.read_text(encoding="utf-8-sig") if custom_css_path.is_file() else ""
+    custom_js = custom_js_path.read_text(encoding="utf-8-sig") if custom_js_path.is_file() else ""
 
     # Optional cross-page audio
     audio_attr = ""
     audio_rel = manifest.get("audio_file") or ""
     if audio_rel:
         ap = Path(audio_rel) if Path(audio_rel).is_absolute() else build_dir / audio_rel
-        if ap.is_file():
-            audio_attr = f' src="{encode_audio_to_data_uri(ap)}"'
+        if not ap.is_file() or not ap.stat().st_size:
+            raise ValueError(f"未找到声明的音频或文件为空 {ap}")
+        audio_attr = f' src="{encode_audio_to_data_uri(ap)}"'
 
     # Process image slots & ensure every HTML data-img-slot is accounted for
     image_slots: list[dict] = list(manifest.get("image_slots") or [])
-    known_slots = {item["slot"] for item in image_slots if "slot" in item}
+    known_slots = set()
+    for item in image_slots:
+        if not isinstance(item, dict) or not isinstance(item.get("slot"), str) or not item["slot"].strip():
+            raise ValueError("image_slots 的每个图位须有名称")
+        if item["slot"] in known_slots:
+            raise ValueError(f"重复配置图位 {item['slot']}，请合并为一项")
+        known_slots.add(item["slot"])
     for slot_match in re.finditer(r'data-img-slot="([^"]+)"', slides_html):
         s_name = slot_match.group(1).strip()
         if s_name and s_name not in known_slots:
@@ -286,37 +381,56 @@ def main() -> int:
         slot = item["slot"]
         found = find_slot_image(slot, item.get("local_file", ""), build_dir, out_dir)
         if found:
-            embedded_map[slot] = encode_image_to_data_uri(found)
+            try:
+                embedded_map[slot] = encode_image_to_data_uri(found)
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"图位 {slot} 无法读取图片 {found}，请核对文件格式和内容") from exc
 
     missing_slots = [item for item in image_slots if item["slot"] not in embedded_map]
 
     # Assemble final HTML from templates
-    shell = (tpl_dir / "shell.html").read_text(encoding="utf-8")
-    base_css = (tpl_dir / "base_courseware.css").read_text(encoding="utf-8")
-    atmo_js = (tpl_dir / "atmosphere_engine.js").read_text(encoding="utf-8")
-    runtime_js = (tpl_dir / "deck_runtime.js").read_text(encoding="utf-8")
+    shell = (tpl_dir / "shell.html").read_text(encoding="utf-8-sig")
+    base_css = (tpl_dir / "base_courseware.css").read_text(encoding="utf-8-sig")
+    atmo_js = (tpl_dir / "atmosphere_engine.js").read_text(encoding="utf-8-sig")
+    runtime_js = (tpl_dir / "deck_runtime.js").read_text(encoding="utf-8-sig")
 
-    final_html = (
-        shell.replace("{{TITLE}}", title)
-        .replace("{{THEME}}", theme)
-        .replace("{{DECK_ID}}", deck_id)
-        .replace("{{AUDIO_SRC_ATTR}}", audio_attr)
-        .replace("{{BASE_CSS}}", base_css)
-        .replace("{{CUSTOM_CSS}}", custom_css)
-        .replace("{{SLIDES_HTML}}", slides_html)
-        .replace("{{EMBEDDED_IMAGES_JSON}}", json.dumps(embedded_map, ensure_ascii=False))
-        .replace("{{ATMO_JS}}", atmo_js)
-        .replace("{{RUNTIME_JS}}", runtime_js)
-        .replace("{{CUSTOM_JS}}", custom_js)
-    )
+    for style in [custom_css, *re.findall(r"<style\b[^>]*>(.*?)</style>", raw_slides, re.I | re.S),
+                  *[item[1] for item in re.findall(r"""\sstyle\s*=\s*(["'])(.*?)\1""", raw_slides, re.I | re.S)]]:
+        if re.search(r"(?:^|[;{])\s*--(?:scale|fs-[\w-]+)\s*:", re.sub(r"/\*.*?\*/","",style,flags=re.S)):
+            raise ValueError("请勿覆盖统一缩放或字号变量。使用模板字号，对超长内容分步或拆页。")
+    if qa:
+        wrapper = (tpl_dir / "layout_check.html").read_text(encoding="utf-8-sig")
+        checks = (tpl_dir / "layout_check.js").read_text(encoding="utf-8-sig")
+
+    # Keep classroom settings only for this version of the actual lesson.
+    revision = hashlib.sha256(PAIR_VERSION.encode("ascii"))
+    for part in (title, theme, slides_html, custom_css, custom_js, audio_attr):
+        revision.update(part.encode("utf-8"))
+        revision.update(b"\0")
+    # Slot images are stored separately from the slide markup. Hash the delivered
+    # data in slot order so a changed picture invalidates only this deck's state.
+    for slot, uri in sorted(embedded_map.items()):
+        revision.update(b"image\0" + slot.encode("utf-8") + b"\0")
+        revision.update(uri.encode("ascii"))
+        revision.update(b"\0")
+    # Expand placeholders in the shell only. Literal braces in lesson text or custom code survive.
+    fields = {
+        "REVISION": revision.hexdigest()[:24], "TITLE": escape(title), "THEME": theme, "DECK_ID": escape(deck_id),
+        "AUDIO_SRC_ATTR": audio_attr, "BASE_CSS": base_css, "CUSTOM_CSS": custom_css,
+        "SLIDES_HTML": slides_html,
+        "EMBEDDED_IMAGES_JSON": json.dumps(embedded_map, ensure_ascii=False).replace("<", "\\u003c"),
+        "ATMO_JS": atmo_js, "RUNTIME_JS": runtime_js, "CUSTOM_JS": custom_js,
+    }
+    final_html = re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: fields[m[1]], shell)
 
     out_html_path = out_dir / out_html_name
+    out_dir.mkdir(parents=True, exist_ok=True)
     out_html_path.write_text(final_html, encoding="utf-8")
 
     print(f"[OK] Assembled {slide_count} slides -> {out_html_path} ({len(final_html) // 1024} KB)")
     print(f"[OK] Image slots: {len(embedded_map)}/{len(image_slots)} embedded Base64, {len(missing_slots)} pending in ./images/")
 
-    if missing_slots or args.always_emit_prompts:
+    if missing_slots or always_emit_prompts:
         images_dir = out_dir / "images"
         images_dir.mkdir(parents=True, exist_ok=True)
         prompt_md = build_prompt_markdown(clean_title, out_html_name, image_slots, set(embedded_map.keys()))
@@ -325,11 +439,46 @@ def main() -> int:
         print(f"[OK] Created hot-swap folder: {images_dir}")
         print(f"[OK] Generated prompt guide:  {prompt_doc_path}")
 
-    for w in audit_slides_html(slides_html):
+    if qa:
+        body, sep, rest = final_html.rpartition("</body>")
+        preview = body + "<script>" + checks + "</script>" + sep + rest
+        static_style = "<style>*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}</style>"
+        preview = preview.replace("</head>", static_style + "</head>", 1)
+        payload = json.dumps(preview, ensure_ascii=False).replace("<", "\\u003c")
+        qa_path = build_dir / "layout_check.html"
+        qa_path.write_text(wrapper.replace("{{PREVIEW_JSON}}", payload), encoding="utf-8")
+        print(f"[QA] Open in browser to run checks: {qa_path}")
+
+    elif (build_dir / "layout_check.html").is_file():
+        print("[WARN] 本轮没有生成投屏检查页，旧检查页不能用于本次验收。", file=sys.stderr)
+
+    for w in warnings:
         print(f"[AUDIT WARN] {w}")
 
     return 0
 
 
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Assemble chunked 4K interactive HTML courseware.")
+    parser.add_argument("--build-dir", required=True, help="Directory containing manifest.json and slide HTML chunks.")
+    parser.add_argument("--manifest", default="manifest.json", help="Manifest filename inside build-dir (default: manifest.json).")
+    parser.add_argument("--always-emit-prompts", action="store_true", help="Always emit prompt markdown even if all images are embedded.")
+    parser.add_argument("--qa", action="store_true", help="Build a separate browser layout check page for this lesson.")
+    args = parser.parse_args()
+
+    build_dir = Path(args.build_dir).resolve()
+    manifest_path = Path(args.manifest) if Path(args.manifest).is_absolute() else build_dir / args.manifest
+    if not manifest_path.is_file():
+        print(f"[ERROR] Manifest not found: {manifest_path}", file=sys.stderr)
+        return 1
+
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    return assemble(build_dir, manifest, qa=args.qa, always_emit_prompts=args.always_emit_prompts)
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        raise SystemExit(1)

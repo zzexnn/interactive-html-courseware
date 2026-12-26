@@ -8,23 +8,54 @@
   const SVG_EYE_OPEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
   const SVG_EYE_CLOSED = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10c2.5 3.8 5.7 5.7 9 5.7s6.5-1.9 9-5.7"/><path d="M6.2 13.3 4.5 16M10 15.2 9.2 18.3M14 15.2l.8 3.1M17.8 13.3 19.5 16"/></svg>';
 
-  let userFontScale = Number(localStorage.getItem('cw_user_scale') || '1') || 1;
+  let userFontScale = 1;
+  try { userFontScale = Number(localStorage.getItem('cw_user_scale')) || 1; } catch {}
+  const classroomScales = [1, 1.08, 1.16];
+  if (!classroomScales.includes(userFontScale)) userFontScale=1;
   function updateViewportScale() {
     const effH = Math.min(window.innerHeight || 960, (window.innerWidth || 1707) * 0.5625);
     const finalScale = Math.max(0.58, effH / 960) * userFontScale;
     document.documentElement.style.setProperty('--scale', finalScale.toFixed(4));
   }
 
+  // Capture the authored markup before any lesson script, drawing or answer can mutate it.
+  // Rebuild from that markup so custom widgets and open notes cannot leak into a new class.
+  const originalBody = document.body.cloneNode(true);
+  const originalStage = originalBody.querySelector('#stageWrap');
+  const originalSlides = Array.from(originalStage.querySelectorAll('.slide-card'));
+  originalSlides.forEach((slide, i) => {
+    if (!slide.dataset.slideId) slide.dataset.slideId = 's' + i;
+  });
+  const initialById = new Map(originalSlides.map(el => [el.dataset.slideId, el]));
   function exportOfflineSingleFile(filename) {
-    const outName = filename || `${(document.title || 'courseware').replace(/[\\/:*?"<>|]/g, '_')}.html`;
-    const cloneDoc = document.documentElement.cloneNode(true);
-    cloneDoc.querySelectorAll('#slideSorterModal, #settingsPopover, #teacherNoteDrawer').forEach((el) => el.setAttribute('hidden', ''));
-    cloneDoc.querySelectorAll('.atmo-canvas, .slot-img-layer').forEach((el) => el.remove());
-    cloneDoc.querySelectorAll('.has-slot-image').forEach((el) => el.classList.remove('has-slot-image'));
-    const sorterGrid = cloneDoc.querySelector('#sorterThumbGrid');
-    if (sorterGrid) sorterGrid.innerHTML = '';
-    const outline = cloneDoc.querySelector('#outlineContainer');
-    if (outline) outline.innerHTML = '';
+    const imported = JSON.parse(document.getElementById('embeddedImagesData')?.textContent || '{}');
+    const loose = Array.from(document.querySelectorAll('#stageWrap [data-img-slot].has-slot-image'))
+      .filter(host => !imported[host.dataset.imgSlot]);
+    if (loose.length) {
+      alert('当前画面含未内嵌的本地图片，请先在设置中导入对应配图再导出。');
+      return false;
+    }
+    const outName = filename || (document.title || 'courseware').replace(/[\\/:*?"<>|]/g, '_') + '.html';
+    const cloneDoc = document.documentElement.cloneNode(false);
+    const body = originalBody.cloneNode(true);
+    // A newly exported copy must open with its saved order even on the original computer.
+    body.dataset.exportId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    cloneDoc.append(document.head.cloneNode(true), body);
+    const dest = body.querySelector('#stageWrap');
+    const slides = new Map(Array.from(dest.querySelectorAll('.slide-card'), s => [s.dataset.slideId, s]));
+    for (const current of document.querySelectorAll('#stageWrap .slide-card')) {
+      const clean = slides.get(current.dataset.slideId);
+      if (!clean) continue;
+      clean.dataset.hiddenSlide = String(current.dataset.hiddenSlide === 'true');
+      dest.appendChild(clean);
+    }
+    const embedded = body.querySelector('#embeddedImagesData');
+    if (embedded) embedded.textContent = document.getElementById('embeddedImagesData').textContent;
+    // The runtime is inline. At capture time subsequent scripts have not necessarily parsed.
+    for (const id of ['customCoursewareJs']) {
+      const script = document.getElementById(id);
+      if (script && !body.querySelector('#' + id)) body.appendChild(script.cloneNode(true));
+    }
     const html = '<!DOCTYPE html>\n' + cloneDoc.outerHTML;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const a = document.createElement('a');
@@ -41,6 +72,8 @@
 
     if (window.CoursewareAtmo) window.CoursewareAtmo.init();
 
+    const fontButton=document.getElementById('fontScaleCycleBtn');
+    if(fontButton) fontButton.textContent='字号缩放 ('+Math.round(userFontScale*100)+'%)';
     const stageContainer = document.getElementById('stageWrap');
     const outlineContainer = document.getElementById('outlineContainer');
     const pageCounterEl = document.getElementById('hudPageCounter');
@@ -49,7 +82,9 @@
     const sorterModal = document.getElementById('slideSorterModal');
     if (!stageContainer) return;
 
-    const deckKey = document.body.dataset.deckId || document.title || 'courseware';
+    const identity = document.body.dataset;
+    const structure = originalSlides.map(s => [s.dataset.block, s.dataset.title, s.dataset.slideId]);
+    const deckKey = JSON.stringify([identity.deckId || document.title, identity.revision, identity.exportId, structure]);
     const ORDER_KEY = `cw_order_${deckKey}`;
     const HIDDEN_KEY = `cw_hidden_${deckKey}`;
 
@@ -66,10 +101,12 @@
       .sort((a, b) => Number(a.dataset.defaultOrder) - Number(b.dataset.defaultOrder))
       .forEach((el) => defaultOrder.push(el.dataset.slideId));
 
+    const validOrder = ids => Array.isArray(ids) && ids.length === slideMap.size &&
+      new Set(ids).size === ids.length && ids.every(id => slideMap.has(id));
     let committedOrder = initialSlides.map((el) => el.dataset.slideId);
     try {
       const savedOrder = JSON.parse(localStorage.getItem(ORDER_KEY) || 'null');
-      if (Array.isArray(savedOrder) && savedOrder.length === slideMap.size && savedOrder.every((id) => slideMap.has(id))) {
+      if (validOrder(savedOrder)) {
         committedOrder = savedOrder;
       }
     } catch {}
@@ -116,23 +153,67 @@
     const syncStepDots = (slideEl) => {
       const strip = slideEl.querySelector('[data-step-dots]');
       const steps = getOrderedSteps(slideEl);
-      steps.forEach((el) => el.setAttribute('aria-expanded', String(el.classList.contains('is-step-shown'))));
+      let waiting = false;
+      for (const el of steps) {
+        const open = el.classList.contains('is-step-shown');
+        el.setAttribute('aria-expanded', String(open));
+        if (slideEl.hasAttribute('data-guided')) {
+          el.setAttribute('aria-disabled', String(waiting));
+          el.tabIndex = waiting ? -1 : 0;
+          if (!open) waiting = true;
+        }
+      }
       if (!strip) return;
       strip.innerHTML = steps
         .map((el) => `<span class="step-dot${el.classList.contains('is-step-shown') ? ' is-done' : ''}"></span>`)
         .join('');
     };
 
+    // Evidence is selected by the class. No predefined "correct" marks.
+    function updateScores(slide) {
+      slide.querySelectorAll('[data-rubric]').forEach(box => {
+        const items = Array.from(box.querySelectorAll('button[data-points]'));
+        const sum = rows => rows.reduce((n, el) => n + Number(el.dataset.points), 0);
+        const score = sum(items.filter(el => el.getAttribute('aria-pressed') === 'true'));
+        const output = box.querySelector('[data-score]');
+        if (output) output.textContent = score + ' / ' + sum(items) + ' 分';
+      });
+    }
+    function clearActivities(slide) {
+      slide.querySelectorAll('button[data-evidence],button[data-points],button[data-variant]')
+        .forEach(el => el.setAttribute('aria-pressed', 'false'));
+      updateScores(slide);
+    }
+    function bindActivities(slide) {
+      clearActivities(slide);
+      slide.querySelectorAll('button[data-evidence],button[data-points],button[data-variant]')
+        .forEach(btn => btn.addEventListener('click', event => {
+          event.stopPropagation();
+          btn.setAttribute('aria-pressed', String(btn.getAttribute('aria-pressed') !== 'true'));
+          if (btn.hasAttribute('data-points')) updateScores(slide);
+        }));
+    }
+
     slideMap.forEach((slideEl) => {
+      bindActivities(slideEl);
       getOrderedSteps(slideEl).forEach((stepEl) => {
         const toggle = (e) => {
-          if (e.target.closest('.kw-token, a, input, button:not(.reveal-slot):not(.pron-card-compact):not(.classic-trans-box)')) return;
+          // Native step buttons handle their own click. Leave nested controls alone.
+          const control = e.target.closest('button, video, audio, .kw-token, [data-rubric], a, input, select, textarea, [contenteditable="true"]');
+          if (control && control !== stepEl) return;
+          if (slideEl.hasAttribute('data-guided')) {
+            if (stepEl.getAttribute('aria-disabled') === 'true') return;
+            if (stepEl.classList.contains('is-step-shown')) {
+              getOrderedSteps(slideEl).filter(el => +el.dataset.step > +stepEl.dataset.step)
+                .forEach(el => el.classList.remove('is-step-shown'));
+            }
+          }
           stepEl.classList.toggle('is-step-shown');
           syncStepDots(slideEl);
         };
         stepEl.addEventListener('click', toggle);
         stepEl.addEventListener('keydown', (e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(e); }
+          if (!stepEl.matches('button') && e.target === stepEl && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.stopPropagation(); toggle(e); }
         });
       });
 
@@ -212,12 +293,31 @@
       slideEl?.querySelector('.slide-question-title, .slide-title-compact, h1, h2')?.textContent?.trim() ||
       `第 ${fallbackIdx + 1} 页`;
 
-    const syncNoteDrawer = () => {
+    function syncNoteDrawer() {
       if (!noteDrawer) return;
       const cur = slideMap.get(currentSlideId);
-      const note = cur?.dataset.note || '本页暂无额外教师串词备注。';
-      noteDrawer.textContent = `【教师备注】${note}`;
-    };
+      noteDrawer.hidden = true;
+      noteDrawer.replaceChildren();
+      const line = document.createElement('div');
+      line.textContent = cur?.dataset.prompt || '备注可能含答案，投屏时全班可见。';
+      noteDrawer.appendChild(line);
+      if (cur?.dataset.note) {
+        const full = document.createElement('details');
+        const label = document.createElement('summary');
+        label.textContent = '查看教师备注（全班可见）';
+        const text = document.createElement('div');
+        text.textContent = cur.dataset.note;
+        full.append(label, text);
+        noteDrawer.appendChild(full);
+      }
+    }
+    function toggleNotes() {
+      if (!noteDrawer) return;
+      const open = noteDrawer.hidden;
+      syncNoteDrawer();
+      noteDrawer.hidden = !open;
+      if (settingsPopover) settingsPopover.hidden = true;
+    }
 
     const renderOutlineAndCounter = () => {
       const visibleIds = getVisibleIds();
@@ -257,9 +357,15 @@
 
     const goToSlideId = (id) => {
       if (!slideMap.has(id) || hiddenIds.has(id)) return;
+      // Keep page-local media at the last position for a manual resume.
+      // The global recitation player intentionally spans slides.
+      if (id !== currentSlideId) {
+        slideMap.get(currentSlideId)?.querySelectorAll('video, audio').forEach(media => media.pause());
+      }
       committedOrder.forEach((sid) => slideMap.get(sid).classList.toggle('is-active', sid === id));
       currentSlideId = id;
       stageContainer.scrollTop = 0;
+      if (settingsPopover) settingsPopover.hidden = true;
       renderOutlineAndCounter();
       if (window.CoursewareAtmo) requestAnimationFrame(() => window.CoursewareAtmo.refreshActiveSlide());
       document.dispatchEvent(new CustomEvent('cw:slidechange', { detail: { slideId: id, slideEl: slideMap.get(id) } }));
@@ -313,7 +419,7 @@
     };
 
     const commitNewSlideOrder = (newOrderIds) => {
-      if (!Array.isArray(newOrderIds) || newOrderIds.length !== slideMap.size) return;
+      if (!validOrder(newOrderIds)) return;
       committedOrder = [...newOrderIds];
       applyOrderToDom(committedOrder);
       persistDeckState();
@@ -325,9 +431,10 @@
     document.getElementById('hudNextBtn')?.addEventListener('click', stepForward);
     document.getElementById('hudSettingsBtn')?.addEventListener('click', () => {
       if (settingsPopover) settingsPopover.hidden = !settingsPopover.hidden;
+      if (noteDrawer) noteDrawer.hidden = true;
     });
     document.getElementById('hudNoteBtn')?.addEventListener('click', () => {
-      if (noteDrawer) noteDrawer.hidden = !noteDrawer.hidden;
+      toggleNotes();
     });
 
     const pureBtn = document.getElementById('pureSceneToggleBtn');
@@ -337,16 +444,42 @@
     };
     pureBtn?.addEventListener('click', togglePureScene);
 
-    document.getElementById('resetDeckStepsBtn')?.addEventListener('click', () => {
-      slideMap.forEach((s) => {
-        s.querySelectorAll('.is-step-shown').forEach((el) => el.classList.remove('is-step-shown'));
-        s.querySelectorAll('.kw-token.is-open').forEach((el) => el.classList.remove('is-open'));
+    function resetClassroom() {
+      if (synthSpeaking && window.speechSynthesis) window.speechSynthesis.cancel();
+      synthSpeaking = false;
+      document.querySelectorAll('#globalAudio, #stageWrap video, #stageWrap audio').forEach(media => {
+        media.pause();
+        try { media.currentTime = 0; } catch {}
+      });
+      syncAudioButtons(false);
+      slideMap.forEach((s, id) => {
+        clearActivities(s);
+        const initial = initialById.get(id);
+        s.querySelectorAll('.is-step-shown').forEach(el => el.classList.remove('is-step-shown'));
+        s.querySelectorAll('.kw-token.is-open').forEach(el => el.classList.remove('is-open'));
+        s.classList.remove('show-pinyin', 'show-rhythm');
+        s.querySelectorAll('[data-toggle-class], [data-toggle-glosses]').forEach((btn, i) => {
+          const old = initial?.querySelectorAll('[data-toggle-class], [data-toggle-glosses]')[i];
+          const key = btn.dataset.toggleClass;
+          if (key) s.classList.toggle(key, !!initial?.classList.contains(key));
+          const active = !!old?.classList.contains('is-active');
+          btn.classList.toggle('is-active', active);
+          btn.setAttribute('aria-pressed', String(active));
+          if (btn.hasAttribute('data-toggle-glosses')) btn.textContent = old?.textContent || '展开释义';
+        });
         syncStepDots(s);
       });
-    });
+      document.body.classList.remove('pure-scene-view');
+      pureBtn?.classList.remove('is-active');
+      syncNoteDrawer();
+      if (settingsPopover) settingsPopover.hidden = true;
+      stageContainer.scrollTop = 0;
+      document.dispatchEvent(new CustomEvent('cw:reset'));
+    }
+    document.getElementById('resetDeckStepsBtn')?.addEventListener('click', resetClassroom);
 
     document.getElementById('fontScaleCycleBtn')?.addEventListener('click', (e) => {
-      const scales = [1, 1.08, 0.92];
+      const scales = classroomScales;
       const next = scales[(scales.indexOf(userFontScale) + 1) % scales.length] || 1;
       userFontScale = next;
       try { localStorage.setItem('cw_user_scale', String(next)); } catch {}
@@ -364,10 +497,18 @@
         if (!importInput.files?.length || !window.CoursewareAtmo) return;
         const origText = importBtn.textContent;
         importBtn.textContent = '正在压缩内嵌...';
-        const count = await window.CoursewareAtmo.importFilesAndBake(importInput.files);
-        importBtn.textContent = `✓ 已内嵌 ${count} 张并导出`;
-        exportOfflineSingleFile();
-        setTimeout(() => { importBtn.textContent = origText; importInput.value = ''; }, 2400);
+        importBtn.disabled = true;
+        try {
+          const count = await window.CoursewareAtmo.importFilesAndBake(importInput.files);
+          if (!count) importBtn.textContent = '没有匹配图位的图片，未导出';
+          else if (exportOfflineSingleFile() !== false) importBtn.textContent = `✓ 已内嵌 ${count} 张并导出`;
+          else importBtn.textContent = '请补齐本地配图';
+        } catch (error) {
+          importBtn.textContent = '导入失败，请检查图片文件';
+        } finally {
+          importInput.value = '';
+          setTimeout(() => { importBtn.textContent = origText; importBtn.disabled = false; }, 2400);
+        }
       });
     }
 
@@ -400,7 +541,18 @@
       const buildSanitizedThumbClone = (slideEl) => {
         const wrap = document.createElement('div');
         wrap.className = 'sorter-thumb-stage-clone';
-        const clone = slideEl.cloneNode(true);
+        const clone = (initialById.get(slideEl.dataset.slideId) || slideEl).cloneNode(true);
+        clone.setAttribute('inert', '');
+        clone.removeAttribute('data-note');
+        clone.querySelectorAll('[data-img-slot]').forEach(host => {
+          const live = Array.from(slideEl.querySelectorAll('[data-img-slot]'))
+            .find(x => x.dataset.imgSlot === host.dataset.imgSlot);
+          const image = live?.querySelector(':scope > .slot-img-layer');
+          if (image) {
+            host.classList.add('has-slot-image');
+            host.appendChild(image.cloneNode(true));
+          }
+        });
         clone.removeAttribute('id');
         clone.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
         clone.querySelectorAll('.atmo-canvas, video, audio').forEach((m) => m.remove());
@@ -530,33 +682,48 @@
     /* Keyboard & Touch Swipe Navigation */
     document.addEventListener('keydown', (e) => {
       if (sorterModal && !sorterModal.hidden) return;
-      if (e.target.closest('input, textarea, select')) return;
-      if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.target.closest('button, [role="button"], .kw-token'))) {
+      if (e.target.closest('input, textarea, select, [contenteditable="true"], video, audio')) return;
+      if (e.key === 'Escape') {
+        if (settingsPopover) settingsPopover.hidden = true;
+        syncNoteDrawer();
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.target.closest('button, [role="button"], .kw-token, summary'))) {
         e.preventDefault(); stepForward();
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault(); stepBackward();
       } else if (e.key === 'v' || e.key === 'V') {
         togglePureScene();
       } else if (e.key === 'n' || e.key === 'N') {
-        if (noteDrawer) noteDrawer.hidden = !noteDrawer.hidden;
+        toggleNotes();
       }
     });
 
-    let touchX = 0, touchY = 0;
+    let swipe = null;
+    const inPlayer = e => !!e.target.closest('video, audio, input, textarea, select, [contenteditable="true"]');
     stageContainer.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 1) { touchX = e.touches[0].clientX; touchY = e.touches[0].clientY; }
+      swipe = e.touches.length === 1 && !inPlayer(e) ? e.touches[0] : null;
     }, { passive: true });
+    stageContainer.addEventListener('touchcancel', () => { swipe = null; }, { passive: true });
     stageContainer.addEventListener('touchend', (e) => {
-      if (!e.changedTouches.length) return;
-      const dx = e.changedTouches[0].clientX - touchX;
-      const dy = e.changedTouches[0].clientY - touchY;
+      const start = swipe;
+      swipe = null;
+      if (!start || inPlayer(e) || e.touches.length || e.changedTouches.length !== 1) return;
+      const end = e.changedTouches[0];
+      if (end.identifier !== start.identifier) return;
+      const dx = end.clientX - start.clientX;
+      const dy = end.clientY - start.clientY;
       if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.6) {
         if (dx < 0) stepForward(); else stepBackward();
       }
     }, { passive: true });
 
+    // Reflect restored visibility in the DOM as well as the local storage cache.
+    committedOrder.forEach(id => {
+      slideMap.get(id).dataset.hiddenSlide = String(hiddenIds.has(id));
+    });
     goToSlideId(currentSlideId);
-    window.CoursewareDeck = { goToSlideId, stepForward, stepBackward, toggleSlideHidden, commitNewSlideOrder };
+    window.CoursewareDeck = { resetClassroom, goToSlideId, stepForward, stepBackward, toggleSlideHidden, commitNewSlideOrder };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootCourseware);

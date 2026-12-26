@@ -1,65 +1,44 @@
 ---
 name: interactive-html-courseware
-description: Teacher-centric classroom design director & 4K interactive HTML courseware skill. Designs slide sequences, question-led step animations, and non-spoiler semantic prompt reveal cues from a real teacher's live teaching perspective (站在教师真实授课视角设计设问引导、步进防剧透与无剧透语义提示胶囊，拒绝结论前置、裸数字序号与空白死区). Unleashes HTML's visual & motion advantages via full-bleed feathered background stages (图不套框、边缘羽化、零蒙版遮挡、贴底紧凑文字卡), uncapped standalone AI illustrations (canary-probed for highest visual quality) + built-in HTML5 Canvas dynamic light/mist/particle stages (严禁手搓大段具象SVG), and chunked template assembly (assemble_courseware.py) to eliminate 5-minute stream timeouts. Enforces screen-fullness-first pagination (75%–88% occupancy), open editorial lexicon tables with multi-tier semantic color highlighting (无框辞书式排版与三层重点配色), bare-question headers & contextual CTAs (全局去“设问/课堂设问”元标签), standalone summary slides, converged settings with eye-icon hiding, and a dedicated 16:9 Slide Sorter.
-file_names:
-  - README.md
-  - scripts/assemble_courseware.py
-  - templates/shell.html
-  - templates/base_courseware.css
-  - templates/atmosphere_engine.js
-  - templates/deck_runtime.js
+description: >-
+  为各学科制作、修改和检查交互式 HTML 课件，提供触控与翻页笔操作、分步揭晓、动态背景、页面调序、离线导出和多分辨率检查。适用于通用课件和渲染问题。涉及初中语文教案、问题链、文体细读或语文讲评时，使用配套语文入口保留教学计划核对。
 ---
-# interactive-html-courseware
 
-Design, choreograph, and build **4K classroom touch-screen interactive HTML courseware**—thinking first and foremost like an **experienced classroom teacher leading a live lesson (`站在讲台授课教师视角思考的设计导演`)**, backed by **pre-built 4K runtime templates (`./templates/`) and chunked assembly (`./scripts/assemble_courseware.py`)** so builds never hit single-turn stream timeouts.
+# 通用 HTML 课件
 
-> **Core Philosophy — Think Like the Teacher at the Podium & Prioritize Maximum Visual Quality**:
-> 1. **Chunked Template Assembly — Zero `5m0s` Stream Timeouts (`预置底座模板 + 分批写页组装`)**: Never re-type boilerplate 4K CSS/JS or output a giant monolithic `.html` / builder script in one `write_file` call. Write `manifest.json` + **3–4 small slide chunk files (`slides_01_*.html` .. `slides_04_*.html`, `<= 300` lines per call)** + lightweight `custom.css`/`custom.js`, then run `assemble_courseware.py` to compile in `< 1s`.
-> 2. **Highest Visual Quality First: Canary-Probed Uncapped AI Art + Built-In HTML5 `<canvas>` Motion Stage + Hot-Swap Prompt Pack (`效果最高优先：单图探活、有额度不设上限、严禁手搓丑陋大段SVG、无额度直出补图清单`)**:
->    - **Ban hand-coded representational SVGs**: Never draw landscapes or human portraits with multi-hundred-line `<svg><path>` code (keep any UI/diagram icon `<svg>` `<= 30` lines). Use built-in **HTML5 `<canvas>` + CSS volumetric light/mist/particle presets (`data-atmo="..."`)**—the same technology behind code-driven motion videos.
->    - **1-Image Canary Probe → Uncapped Standalone Art**: Test `image-generator` with **1 cover image first**. When quota is available, **do NOT cap image count and do NOT merge cards into composite sheets**—generate dedicated standalone high-resolution illustrations in steady batches of `3–4`. When `429 RESOURCE_EXHAUSTED` hits, **stop `image-generator` immediately within 5 seconds** (no retries, no asking the user, no external APIs) and let `assemble_courseware.py` output `<标题>_交互式课件.html` + `images/` + `<标题>_配图生成清单.md` (auto-detecting `.png/.jpg/.jpeg/.webp` on `F5` refresh + 1-click single-file Base64 baking inside `⚙` settings).
-> 3. **Question-First Inquiry & Zero Spoiler Upfront (`每页必有设问引入，严禁结论前置与维度剧透`)**: Pose a clear question first; hide multi-angle dimension/point titles alongside explanations inside `.reveal-slot` supporting both nonlinear touch tap and sequential clicker (`ArrowRight / PageDown / Space`).
-> 4. **Non-Spoiler Semantic Prompt Reveal Cues (`无剧透语义提示词胶囊，禁用裸数字 1/2/3/4`)**: Never hide regions as `opacity: 0` empty voids, and **do NOT use bare mechanical numbers (`1 / 2 / 3 / 4 / 5`)** inside `.slot-cue-num`. Always use concise **non-spoiler semantic prompt pills** that orient the teacher and class to the scope/dimension without giving away the answer (e.g., `第一段 / 第二段`, `朝景 / 暮景`, `春 / 夏 / 秋 / 冬 / 总结`, `第一重 / 第二重 / 第三重 / 逻辑关系`, `词类活用 / 千古成语`), paired with header step dots (`○ ○ ○`).
-> 5. **Full-Bleed Feathered Visual Backdrops & Zero Pre-Reveal Veil (`背景图全屏无框平铺、多图羽化分割、零蒙版遮挡、文字带框贴底`)**: Whenever illustrations serve as scene/contrast/multi-aspect backdrops (e.g. dawn vs dusk, four seasons), render images **edge-to-edge full-bleed** inside `.fullbleed-scenic-stage`—**never trap background paintings inside bordered rounded boxes** and **never dim unrevealed images with semi-transparent masks**. Blend adjacent background images seamlessly via overlapping **feathered gradient masks** (ensuring each preceding layer's right edge extends past the next layer's 100%-opacity stop to prevent hard vertical seams). Keep text inside compact, framed frosted cards (`.fb-text-card`) docked along the bottom so **>= 55% of the upper artwork stays completely unobstructed even when every text card is expanded**.
-> 6. **Theme-Authentic Visual Direction, Open Editorial Lexicons & Multi-Tier Semantic Color Highlighting (`依主题造境、反“满屏套框”、知识梳理三层着色`)**: Match palette and motion stage strictly to the subject's true era/genre (`classical-jade`, `classical-frost`, `red-monument`, `warm-realism`, `stark-woodcut`, `modern-editorial`). Fill each screen to `75%–88%` before splitting (`0px` scroll on knowledge slides). For dense lexical/comparison/grammar syntheses, **ban walls of repetitive rectangular boxes**: use open hairline-ruled editorial tables (`.lex-ledger`) or two-column dictionary entries (`.poly-lexicon-cols`) where prompts/sentences remain visible upfront and only meanings reveal on click. **Never render high-density analysis in monochrome black text**—apply a disciplined 2–3 tier semantic color hierarchy (`.hl-crimson` / `.lex-dot-hl` for target terms, `.hl-pos-tag` / `.hl-jade` for categories or modern shifts, `.hl-amber` for glosses).
-> 7. **One Question Per Slide, Global Meta-Label Ban, Single-Line Wide Prompts, Contextual CTAs & Standalone Summary (`一页一问、全局去“设问/课堂设问”元标签、单行舒展提问、按钮情景化`)**: Split distinct progressive inquiry questions into separate slides; ban mechanical meta-labels (`【破题设问】`, `设问`, `课堂设问`, `追问：`, `问题一`) across **all** slide headers, floating question bars, and immersive hero overlays (prefer discipline-authentic labels like `核心任务`, `史料互证`, `对比见微` when sectioning sidebars). Size centered hero question cards wide enough to display a single-sentence question cleanly on **one line**, and use **immersive contextual button copy** (e.g. `进入醉翁亭`, `步入画卷`) rather than software jargon (`完整播放视频`). Keep canonical primary texts 100% verbatim while rewriting commentary freshly, and give `课堂小结` its own standalone closing slide.
-> 8. **Converged `⚙` Settings, Eye-Icon Hiding & Full-Screen `16:9` Slide Sorter**: Keep `纯图赏景 (V)`, `🖼 导入 images 配图并导出单文件`, per-slide Open/Closed Eye hiding, and `调整页面顺序` (`#slideSorterModal` with live `16:9` thumbnails + unsaved-change save prompts) strictly inside `⚙` settings.
+先核对课件用途、原材料、设备条件和用户指定的呈现顺序。修订已有课件时保留未涉及的内容与配图。已有学科教学设计时沿用其任务次序、原有停顿和材料对应关系，字号不达标时重排或在同一任务内拆页，避免叠加固定的提问数量、页面占比或课时结构。
 
-## Required Execution Workflow
+配套版本 **2.1.0**。教学次序、问题数量、删改范围和结尾由教师原稿或学科设计决定。通用组件负责呈现、操作和投屏检查。
 
-1. **Audit source material, theme spirit & cognitive sequence**:
-   - Determine the true thematic aesthetic (`classical-jade`, `classical-frost`, `red-monument`, `warm-realism`, `stark-woodcut`, or `modern-editorial`).
-   - Honor authentic classroom cognition (literal passage疏通/comprehension **before** overall structure mapping `整体感知`; standalone `【课堂小结】` slide at close).
-   - Rewrite source commentary into concise blackboard-grade phrasing while keeping primary texts 100% verbatim accurate.
-2. **Probe image quota with 1 Canary image & handle visuals**:
-   - Reuse strong source images first. When AI illustrations are needed, invoke **1** `image-generator` subagent (cover slot) to test quota:
-     - **Success**: Generate all needed standalone illustrations without artificial count caps in batches of `3–4` into `<scratch_dir>/deck_build/images/`.
-     - **`429 RESOURCE_EXHAUSTED`**: Immediately stop calling `image-generator` and rely on `data-atmo` HTML5 `<canvas>` motion stages + `data-img-slot` hot-swap slots + auto-generated `<标题>_配图生成清单.md`.
-3. **Write `manifest.json` & chunked slide files (`<= 300` lines per `write_file` call)**:
-   - In `<scratch_dir>/deck_build/`, create `manifest.json` (including curated Chinese & English prompts in `image_slots` for every `[data-img-slot]`), optional `custom.css` / `custom.js` (for this lesson's Bespoke Signature Highlight), and **3–4 small slide HTML chunks** (`slides_01_*.html` .. `slides_04_*.html`).
-   - Run `python "<skill_dir>/scripts/assemble_courseware.py" --build-dir "<scratch_dir>/deck_build"` to inject `./templates/` (`base_courseware.css`, `atmosphere_engine.js`, `deck_runtime.js`, `shell.html`), compress available images, and emit the final courseware package in `< 1s`.
-4. **Verify against the Delivery Checklist & Dual-State `16:9` Visual Check**:
-   - Zero `[AUDIT WARN]` messages from `assemble_courseware.py` (no bare numeric cues, no banned meta-labels, no flex-on-mixed-text bugs, no bloated SVGs);
-   - Full-bleed feathered background stages on multi-image slides (zero hard seams, zero pre-reveal dimming veil, `>= 55%` unobstructed upper artwork after full reveal);
-   - Open editorial lexicon layouts (no box walls) with multi-tier color highlights, zero orphan 1–2 character line wraps, balanced column heights, and `0px` scroll on knowledge slides;
-   - Inspect key slides in a `16:9` browser viewport in **both unrevealed and fully revealed states** whenever a browser/DevTools tool is available;
-   - `75%–88%` screen fullness, non-spoiler semantic prompt cues, standalone `课堂小结`, working eye-hide, `16:9` Slide Sorter save prompt, and `./images/` hot-loading + `⚙` single-file bake/export.
+## 投屏字号与对比度（硬性要求）
 
-## Built-In Template & Runtime Contract (`./templates/`)
+以 1707×960 的 16:9 画面、100% 字号为基准。下表数值为基准 CSS px，实际随统一的 --scale 等比适配。优先使用模板字号变量。普通段落、列表、表格、题干、批注、提示、例句、答案、赏析、结论及图上文字一律按教学文字处理。标题与工具字号不能挪作正文。
 
-`assemble_courseware.py` automatically provides:
+| 用途 | 基准字号 | 约束 |
+|---|---|---|
+| 正文、板书、需要读写的文字 | --fs-body 43px | 不低于 --fs-floor 40px |
+| 顶部问题标题 | --fs-question-title 38px | 34–40px，长问保留完整语义，换行或换页 |
+| 普通页标题、封面 | --fs-slide-title 35px、--fs-cover 82px | 与正文分层 |
+| 文言原文、整段诵读 | --fs-literary 54px | 52–56px |
+| 译文 | --fs-body 43px | 42–44px |
+| 字词正音的拼音、行内释义与词义标签 | --fs-floor 40px | 不低于 40px |
 
-- **`data-atmo` HTML5 `<canvas>` Presets**: `song-landscape`, `song-dawn`, `song-dusk`, `season-spring`, `season-summer`, `season-autumn`, `season-winter`, `frost-moon`, `red-monument`, `warm-cinema`, `stark-woodcut`, `modern-blueprint` (animating smoothly at 60fps on the active slide only, sleeping on inactive slides).
-- **`data-img-slot="<slot>"` Auto-Loader & Baker**: Uses Base64 from `#embeddedImagesData` if present; otherwise probes `./images/<slot>.{png,jpg,jpeg,webp}` silently on page load (showing zero broken icons when absent, fading in seamlessly on `F5` once saved). Clicking `⚙ → 🖼 导入 images 配图并导出单文件` compresses user-selected images via browser `FileReader` + `<canvas>` and downloads a 100% standalone `.html` file.
-- **Core Layout & Reveal Classes**: `.cover-atmospheric-stage` (`.is-dark-hero`), `.slide-stage-shell`, `.slide-head-bar` (`.is-frosted-bar`), `.slide-title-compact`, `.slide-question-title`, `.dual-figure-stage` (`.poetic-watermark`), **`.fullbleed-scenic-stage`** (`.fullbleed-backdrop`, `.fb-split-panel`, `.fb-season-strip`, `.fb-overlay-dock`, `.reveal-slot.fb-text-card`, `.fb-summary-bar`), `.jingyi-scenic-wrap`, `.pron-dense-grid`, `.two-col-grid`, **`.lex-ledger`** (open comparison table), **`.poly-lexicon-cols`** (open 2-col dictionary), **`.acc-item-list`** + **`.lex-dot-hl` / `.hl-crimson` / `.hl-pos-tag` / `.hl-amber` / `.hl-jade`**, and `.reveal-slot` (`.is-glass-slot`, `.slot-cue`, `.slot-cue-num` semantic pill, `.slot-content`, `.slot-dim-title`, `.slot-body`).
-- **Converged `⚙` Controls & Sorter**: Eye-icon hiding keyed by stable `data-slide-id`, dynamic visible page counter, `纯图赏景 (V)`, `教师备注抽屉 (N)`, and `#slideSorterModal` (`16:9` live thumbnail drag/button reordering + `#sorterSaveBanner` + `#sorterExitGuard`).
+只有导航、纯操作按钮、行间辅助 ruby 注音可用辅助字号。拼音是学习任务时用正音页，不得借用小号 ruby。自定义 HTML、CSS、表格、动态生成的内容同样遵守。正文与实际背景的对比度至少 7:1。图片、渐变、视频上优先给文字单独铺实色高对比底，并逐态目测。图内或画布文字须改用可读的 HTML 文字层或另行逐处核验。
 
-## Gotchas
+**容不下就拆页，绝不缩字。** 先删重复串场语，收起无关提示，减少同时展示的列数，改为分步对照或拆页。完整保留原文、指定答案和必要证据。不得调低 --scale、嵌套缩放、压缩画布或用小号标注规避要求。原 PPT 字小也要重排。检查首屏、每一步、答案展开、注释和重置状态。未达标必须修改再组装，不能把“没有溢出”当作字够大。
 
-- **Monolithic `write_file` causing `5m0s` stream timeout**: Never write all 25+ slides or re-type base CSS/JS in a single tool call! Always split slides into `slides_01..04.html` (`<= 300` lines each) and run `assemble_courseware.py`.
-- **Hand-coding large representational SVGs when image quota runs out**: Never draw stick-figure portraits or 500-line SVG mountains! Use `data-atmo` `<canvas>` presets + `.poetic-watermark` + `data-img-slot` + auto-emitted `<标题>_配图生成清单.md`.
-- **Firing 10+ `image-generator` subagents blindly before checking quota**: Always send **1** Canary image first; if `429`, stop immediately in 5s; if successful, generate all standalone visuals uncapped in batches of `3–4`.
-- **Putting `display: flex` directly on a container holding mixed text nodes and `<strong>`/`<span>`**: Turns every text segment and inline tag into separate flex items, causing severely misaligned Chinese characters! Keep text containers `display: block` and handle alignment on outer grid/flex wrappers.
-- **Boxing multi-image backdrops or dimming them before reveal**: Never wrap background scenes inside bordered cards or `opacity: 0.48` masks; use `.fullbleed-scenic-stage` with overlapping feathered masks (where each strip's right edge extends past the next strip's 100%-opaque stop) and bottom-docked compact `.fb-text-card` slots.
-- **Bare numeric reveal cues (`1/2/3`) or walls of uniform boxes on lexical slides**: Replace digits with concise non-spoiler semantic prompts (`第一段`, `春/夏/秋/冬`, `第一重`), use `.lex-ledger` / `.poly-lexicon-cols` (prompt/sentence visible, meaning click-to-reveal), color-code key terms (`.hl-crimson` / `.hl-pos-tag` / `.hl-amber`), and tune font size / column ratios to prevent 1–2 character orphan line wraps.
-- **Double headers, `设问`/`课堂设问` meta-label clutter, or tucked-away `课堂小结`**: Remove meta-labels across both standard and immersive slides, widen centered hero question cards to fit on one line, use contextual entry buttons (`进入……`), and always give `课堂小结` its own standalone closing slide.
+## 组织页面
+
+- 每页围绕一个学习任务。问题、提示、证据、结论可在同一页分步呈现。教师讲授、过渡和小结可以直接显示。保留原文和指定题目，检查标题、预览图和提示没有提前给出待探究的结论。
+- 根据学科和内容选择主题。重用合适的图，需新图时先试一幅，再按场景分别制作。工具不可用时保留现有画面和待补图位。避免用大段手绘 SVG 代替场景图。
+- 用全屏背景和渐变过渡做多图对照，文字贴底，展开后仍能看清关键部分。细读和计算页优先保证材料清楚。用外层网格排版，行内文字保持自然换行。按展开后的可读性决定是否拆页。
+
+## 组装
+
+通用工程至少有 manifest.json 和一个 slides_01_*.html 文件。按内容分批编写页面，文件名编号补零，也可用 slides_files 显式指定次序。配置、标签与最小示例见 [接口说明](README.md)。使用本目录 templates 的公共样式与运行脚本，专用功能放入工程内的 custom.css 和 custom.js。
+
+运行 `python3 "<skill_dir>/scripts/assemble_courseware.py" --build-dir "<work>/deck_build" --qa`。通用入口可独立运行。已有语文教学计划的工程应从语文入口组装，避免遗漏来源核对、课时和教师提要。
+
+## 验收
+
+复核组装警告。在浏览器打开本轮生成的 layout_check.html，阅读三种尺寸的检查结果。检查初始画面、逐步展开、全展开、重置和导航遮挡。实测触控、翻页、备注、媒体、隐藏和调序，导出后离线重开，核对页序、图像和互动初始状态。缺图时附上 images 目录和补图清单。说明未实测的项目。
