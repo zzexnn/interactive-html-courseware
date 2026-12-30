@@ -165,7 +165,8 @@ window.addEventListener('load', async () => {
         const bar=hud?.getBoundingClientRect();
         const targets=s.querySelectorAll('h1,h2,h3,p,button,video,audio,img,[data-step],.slot-content,.lex-answer-cols,.kw-gloss-pop,[data-answer],li,.slide-body-fill,td,th');
         for (const el of targets) {
-          if(!visible(el)) continue;
+          // Only decorative art may deliberately extend beyond the cropped frame.
+          if(!visible(el) || el.matches('.cw-scene[aria-hidden="true"] > .cw-plane > :is(img,video)')) continue;
           const r=el.getBoundingClientRect();
           const name=el.innerText.trim().slice(0,14);
           if(r.top < -2 || r.bottom > innerHeight+2) warn('超出上下边界 '+(name||el.tagName));

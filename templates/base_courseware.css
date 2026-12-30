@@ -537,6 +537,7 @@ body[data-theme="modern-editorial"] .slot-body { font-family: var(--font-sans); 
 .open-sorter-btn { background: #104E43; color: #FFF; border-color: #104E43; }
 #fullscreenTip { margin-top: 8px; font-size: 14px; line-height: 1.5; }
 .settings-action-btn { min-height: 40px; }
+#cwMotionBtn[hidden] { display: none; }
 .settings-action-btn.is-active { background: #E7F3EF; border-color: #104E43; color: #104E43; }
 .settings-action-btn.is-accent { background: #FFF5E8; border-color: #C97A1E; color: #7A4306; }
 .settings-tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -863,4 +864,41 @@ button[data-points][aria-pressed="true"]::before { content: "✓"; }
 .sorter-thumb-stage-clone .slide-stage-shell, .sorter-thumb-stage-clone .cover-atmospheric-stage,
 .sorter-thumb-stage-clone .jingyi-scenic-wrap, .sorter-thumb-stage-clone .fullbleed-scenic-stage {
   min-height:960px;
+}
+
+/* One cropped coordinate space for the still, motion windows and step overlays. */
+.cw-scene {
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+  container-type: size; z-index: 0; isolation: isolate;
+}
+.cw-scene > .cw-plane {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 100%; height: 100%;
+}
+@supports (width: 1cqh) {
+  .cw-scene > .cw-plane {
+    width: max(100cqw, calc(100cqh * 16 / 9)); height: auto; aspect-ratio: 16 / 9;
+  }
+}
+.cw-plane > img, .cw-plane > video[data-motion-window] {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: fill;
+}
+.cw-plane > video[data-motion-window] {
+  --fade: var(--cw-feather, 8%);
+  --edges: transparent, black var(--fade), black calc(100% - var(--fade)), transparent;
+  -webkit-mask-image: linear-gradient(to right, var(--edges)), linear-gradient(to bottom, var(--edges));
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, var(--edges)), linear-gradient(to bottom, var(--edges));
+  mask-composite: intersect;
+  opacity: 0;
+}
+.cw-plane > video.cw-playing[data-motion-window] { opacity: 1; }
+.cw-scene [data-scene-at]:not(.cw-shown) { visibility: hidden; }
+.cw-scene::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(var(--cw-toward, to right), var(--cw-paper, var(--canvas-bg)) var(--cw-solid),
+    transparent calc(var(--cw-solid) + var(--cw-blend, 8%)));
+}
+@media (prefers-reduced-motion: reduce) {
+  .cw-plane > video[data-motion-window] { display: none; }
 }

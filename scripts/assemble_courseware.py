@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ENGINE_API = 2
-PAIR_VERSION = "2.1.1"
+PAIR_VERSION = "2.2.0"
 FONT_RULES = {"floor":40, "body":43, "literary":54, "question-title":38, "slide-title":35, "cover":82}
 
 
@@ -40,11 +40,11 @@ def check_templates():
 
 TEMPLATE_DIGESTS = {
     "atmosphere_engine.js": "22f244ebd22593f97285a5c6e27ed4eda342c140e8368b6de0866b9ce6cdf953",
-    "base_courseware.css": "00c924a65dca4884297d4a52c3533152ce44edf6d19f3233245933cf1d9f39df",
-    "deck_runtime.js": "50e6340789af919769fd9080c72e319404fd752edbb743ab750a0b3e97c4ffd8",
+    "base_courseware.css": "40e69c8d5e432cb84918d97ae7a948ac05864bbbd651f7ca778596ffda728e98",
+    "deck_runtime.js": "4609be866ada44e11eeaf74465683d43dd8580fd30b19ac5db24e9e393e11502",
     "layout_check.html": "708db4ba098a4554061d68c7d8231553ad4b7c045bbfd3d1cf677e7a049585ab",
-    "layout_check.js": "387c49b49d4b12f49cfba0ab8b297c96c14c04cc94374e537fbcfb399914c651",
-    "shell.html": "619ef2dd28425a1780af183df955726f50204948e19b3bd07124bb3c2b76181b"
+    "layout_check.js": "275d5363620846f1412fb107d59825bd319fe4a4fb50deb1b237af90f07e7d17",
+    "shell.html": "e01b6de17701abfbcd8ef5e9430718805a98f640d277b173b644b56c039264c3"
 }
 
 VALID_THEMES = {
@@ -167,6 +167,9 @@ def audit_slides_html(slides_html: str) -> list[str]:
     return warnings
 
 
+COMPOSITION = {"focus": "主体与焦点", "safe_area": "文字留白", "detail": "材质与痕迹", "continuity": "跨页一致性"}
+
+
 def build_prompt_markdown(
     title: str,
     html_filename: str,
@@ -214,12 +217,74 @@ def build_prompt_markdown(
             f"- **画面定位**：{usage}",
             "",
         ])
+        spec = item.get("composition", {})
+        if spec:
+            brief = "。".join(f"{label}｜{spec[key].strip()}" for key, label in COMPOSITION.items() if key in spec)
+            prompt_zh = "\n".join(filter(None, [prompt_zh, brief, "画面内不绘制教学文字、答案或水印。"]))
         if prompt_zh:
             lines.extend(["**中文提示词**", "```text", prompt_zh, "```", ""])
         if prompt_en:
             lines.extend(["**英文提示词**", "```text", prompt_en, "```", ""])
 
     return "\n".join(lines).rstrip() + "\n"
+
+
+class SceneCheck(HTMLParser):
+    """Check opt-in scene markup before local assets are embedded."""
+    void = set("area base br col embed hr img input link meta param source track wbr".split())
+
+    def __init__(self):
+        super().__init__()
+        self.stack = []
+        self.steps = []
+        self.cues = []
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        classes = (a.get("class") or "").split()
+        parent = self.stack[-1] if self.stack else {}
+        inside = parent.get("scene", False)
+        if "slide-card" in classes:
+            self.steps, self.cues = [], []
+        if "cw-scene" in classes:
+            if a.get("aria-hidden") != "true" or inside:
+                raise ValueError("cw-scene 只容纳装饰画面，请设 aria-hidden=true 且不要嵌套")
+            inside = True
+        if "data-step" in a:
+            self.steps.append(a["data-step"])
+        if inside and (tag in ("button", "a", "audio", "input", "select", "textarea") or
+                       "data-step" in a or "data-answer" in a):
+            raise ValueError("教学内容、步骤和操作控件须放在 cw-scene 外")
+        if "data-scene-at" in a:
+            if not inside or not a["data-scene-at"] or "cw-scene" in classes:
+                raise ValueError("data-scene-at 须在 cw-scene 内引用本页步骤")
+            self.cues.append(a["data-scene-at"])
+        if tag == "img" and parent.get("plane") and "data-scene-at" not in a:
+            parent["still"] = True
+        if "data-motion-window" in a or (tag == "video" and inside):
+            if tag != "video" or not inside or not parent.get("still"):
+                raise ValueError("data-motion-window 视频须在 cw-scene 的 cw-plane 内，前面须有常显静图 img")
+            if not a.get("src") or "muted" not in a or "controls" in a or "autoplay" in a:
+                raise ValueError("局部短片须有 src 和 muted，禁用 controls 和 autoplay")
+            raw = (a.get("data-motion-window") or "").split()
+            if len(raw) != 4 or not all(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", v) for v in raw):
+                raise ValueError("data-motion-window 请按左、上、宽、高填写四个百分数，不含百分号")
+            x, y, w, h = map(float, raw)
+            if not (w > 0 and h > 0 and x + w <= 100 and y + h <= 100):
+                raise ValueError("data-motion-window 超出画面或宽高为零")
+        if tag not in self.void:
+            self.stack.append(dict(tag=tag, scene=inside, plane=inside and "cw-plane" in classes,
+                                   slide="slide-card" in classes))
+
+    def handle_endtag(self, tag):
+        for i in reversed(range(len(self.stack))):
+            if self.stack[i]["tag"] == tag:
+                if self.stack[i]["slide"]:
+                    for cue in self.cues:
+                        if self.steps.count(cue) != 1:
+                            raise ValueError(f"data-scene-at={cue} 须对应本页唯一的 data-step")
+                del self.stack[i:]
+                break
 
 
 class LocalMedia(HTMLParser):
@@ -337,6 +402,10 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
     if validate is not None:
         validate(slides_html, slide_count, warnings)
 
+    if re.search(r"cw-scene|data-motion-window|data-scene-at", slides_html, re.I):
+        scenes = SceneCheck()
+        scenes.feed(slides_html)
+        scenes.close()
     slides_html = LocalMedia(build_dir).inline(slides_html)
 
     # Custom CSS / JS
@@ -362,6 +431,10 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
             raise ValueError("image_slots 的每个图位须有名称")
         if item["slot"] in known_slots:
             raise ValueError(f"重复配置图位 {item['slot']}，请合并为一项")
+        spec = item.get("composition", {})
+        if not isinstance(spec, dict) or any(k not in COMPOSITION or not isinstance(v, str) or
+                                            not v.strip() for k, v in spec.items()):
+            raise ValueError("图位 composition 须用非空字符串描述 " + ", ".join(COMPOSITION))
         known_slots.add(item["slot"])
     for slot_match in re.finditer(r'data-img-slot="([^"]+)"', slides_html):
         s_name = slot_match.group(1).strip()
@@ -441,6 +514,7 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
 
     if qa:
         body, sep, rest = final_html.rpartition("</body>")
+        body = body.replace('<script id="deckRuntimeJs">', '<script id="deckRuntimeJs">window.__cwStatic=true;', 1)
         preview = body + "<script>" + checks + "</script>" + sep + rest
         static_style = "<style>*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}</style>"
         preview = preview.replace("</head>", static_style + "</head>", 1)
