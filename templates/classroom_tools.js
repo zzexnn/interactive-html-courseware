@@ -13,7 +13,7 @@ function installClassTools({stage, active, visible, goto, jump, editing, sorter,
     </section>
     <section hidden class="cw-utility" aria-label="课堂工具">
       <div><strong>课堂工具</strong><button data-tool="close">收起</button></div>
-      <div><button data-tool="pen">画笔 P</button><button data-tool="black">黑屏 B</button><button data-tool="white">白屏 W</button></div>
+      <div><button data-tool="pen">画笔 P</button><button data-tool="black">黑屏 B</button><button data-tool="white">白屏 W</button><button data-tool="sound" aria-pressed="false" title="切换课堂合成音效">音效</button></div>
       <div><button data-tool="prev">上一页</button><button data-tool="grid">总览 G</button><button data-tool="next">下一页</button></div>
       <div><label>跳至 <input type="number" min="1" data-number> 页</label><button data-tool="goto">前往</button></div>
       <div data-period-list hidden></div>
@@ -34,6 +34,19 @@ function installClassTools({stage, active, visible, goto, jump, editing, sorter,
   const canvas = q('canvas'), bar = q('.cw-inkbar'), blank = q('[data-blank]');
   const number = q('[data-number]'), clock = q('[data-clock]'), minutes = q('[data-minutes]');
   const size = q('[data-size]'), drawn = [], scores = [0,0,0,0];
+  const soundBtn = q('[data-tool="sound"]');
+  function syncSoundBtn() {
+    if (!soundBtn) return;
+    const snd = window.cwSound;
+    const enabled = !!snd && (document.body.dataset.sound === 'on' || !!stage.querySelector('[data-sound]'));
+    soundBtn.hidden = !enabled;
+    if (!snd) return;
+    const muted = snd.isMuted();
+    soundBtn.textContent = muted ? '已静音' : '音效开';
+    soundBtn.setAttribute('aria-pressed', String(!muted));
+  }
+  syncSoundBtn();
+  document.addEventListener('cw:soundchange', syncSoundBtn);
   const ink = new Map();
   let raf=0;
   let mode = '', stroke = null, timer = 0, end = 0, left = 0;
@@ -52,6 +65,7 @@ function installClassTools({stage, active, visible, goto, jump, editing, sorter,
     hud.setAttribute('aria-expanded', String(open));
     if (open) {
       settings.hidden = notes.hidden = true;
+      syncSoundBtn();
       const row=q('[data-period-list]'), starts=periods();
       row.replaceChildren(); row.hidden=starts.size<2;
       for(const [n,id] of starts){
@@ -73,6 +87,10 @@ function installClassTools({stage, active, visible, goto, jump, editing, sorter,
     if (!mode && !strokes().length) { canvas.hidden=true; return; }
     canvas.hidden=false;
     const rect = stage.getBoundingClientRect();
+    Object.assign(canvas.style, {
+      left: rect.left + 'px', top: rect.top + 'px',
+      width: rect.width + 'px', height: rect.height + 'px'
+    });
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1,Math.round(rect.width*ratio)), h = Math.max(1,Math.round(rect.height*ratio));
     if (canvas.width!==w || canvas.height!==h) {canvas.width=w; canvas.height=h;}
@@ -82,10 +100,10 @@ function installClassTools({stage, active, visible, goto, jump, editing, sorter,
     for (const line of stroke ? [...strokes(),stroke] : strokes()) {
       if (line.clear) {ctx.clearRect(0,0,w,h); continue;}
       ctx.globalCompositeOperation=line.erase?'destination-out':'source-over';
-      ctx.strokeStyle=line.color; ctx.lineWidth=line.width*h/960;
+      ctx.strokeStyle=line.color; ctx.lineWidth=line.width*h/1080;
       ctx.beginPath();
       line.points.forEach(([x,y],i)=>{
-        const px=x*w, py=y*h-stage.scrollTop*ratio;
+        const px=x*w, py=y*h;
         if (!i) {ctx.moveTo(px,py);ctx.lineTo(px+.01,py);}
         else ctx.lineTo(px,py);
       });
@@ -101,7 +119,7 @@ function installClassTools({stage, active, visible, goto, jump, editing, sorter,
   }
   function point(e) {
     const r=canvas.getBoundingClientRect();
-    return [(e.clientX-r.left)/r.width,(e.clientY-r.top+stage.scrollTop)/r.height];
+    return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height];
   }
   canvas.onpointerdown=e=>{
     if (!mode || stroke || e.button!==0) return;
@@ -118,7 +136,6 @@ function installClassTools({stage, active, visible, goto, jump, editing, sorter,
     ink.set(active(),[...strokes(),stroke]); stroke=null;paint();
   };
   window.addEventListener('resize',paint);
-  stage.addEventListener('scroll',paint,{passive:true});
   function tick() {
     if (timer) left=Math.max(0,end-Date.now());
     const s=Math.ceil(left/1000);
@@ -186,6 +203,7 @@ function installClassTools({stage, active, visible, goto, jump, editing, sorter,
     undo:()=>{strokes().pop();paint();},
     clear:()=>{if(strokes().length)strokes().push({clear:true});paint();},
     timer:toggle,zero:stop,draw,again:resetDraw,black:()=>cover('black'),white:()=>cover('white'),
+    sound:()=>{window.cwSound?.toggleMute();syncSoundBtn();},
     team:()=>{if(scores.length<16){scores.push(0);teams();}},scoreReset:()=>{scores.fill(0);teams();}
   };
   for(const b of all('[data-tool]')) b.onclick=actions[b.dataset.tool];

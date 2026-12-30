@@ -47,7 +47,9 @@ slides_01_open.html 的最小示例如下。
 - `data-atmo` 可选 song-landscape、song-dawn、song-dusk、season-spring、season-summer、season-autumn、season-winter、frost-moon、red-monument、warm-cinema、stark-woodcut、modern-blueprint。
 - 为背景设置 `data-img-slot="cover"`，图片放入 images/cover.png 或对应的 JPG、JPEG、WebP 文件。manifest.json 的 image_slots 数组可为每个图位配置 slot、slide_label、usage、aspect_ratio、prompt_zh、prompt_en 和 local_file。明确填写 local_file 后只读取指定路径。图片不存在或为空时停止组装，修正路径后再运行。需要按图位名自动匹配或暂时留空时，省略 local_file。自动组装只读取工程 images/ 和工程根目录。放映时临时补到 dist/images/ 的图片须导入后导出，或先拷回工程 images/ 再组装，以免混入旧图。
 - `data-step` 用递增正整数，`data-guided` 用于需严格按顺序揭晓的页面。提示词指向已知材料。答案放在 .reveal-slot 的直接子元素 .slot-content 内。按 N 打开提示，展开详细备注时全班可见。设置里可全屏放映、隐藏页面、调序、导入图像和导出。
-- 自定义控件监听 `cw:slidechange` 和 `cw:reset`。公共样式、模板与脚本集中在 templates 目录。共用组装入口为 scripts/assemble_courseware.py 的 `assemble` 函数，接口版本为 2。调用方可通过 validate 在成品写入前核对已编号的页面。
+- `manifest.craft` 可选开启离线质感与音效：`grain`（轻纸纹）、`frame`（书卷双线框，封面与全出血页自动隐退）、`progress_track`（`"line"` 或 `"temp"` 底部进度轨）、`sound`（零音频 Web Audio 合成音效开关，`window.cwSound` / `data-sound`，编辑态与静态导出自动静默）。
+- `manifest.fonts` 可选声明本地字体文件，本机安装 `fonttools`（及 `brotli`）时按本课用字自动子集化内嵌 WOFF2，否则平滑回退到精选系统字体栈。
+- 自定义控件可监听 `cw:slidechange`、`cw:reset` 与 `cw:modechange`（配合 `[data-interactive-only]` / `[data-static-fallback]` 与 `CoursewareDeck.isStatic()` / `isEditing()` 实现静态与编辑优雅降级）。公共样式、模板与脚本集中在 templates 目录。共用组装入口为 scripts/assemble_courseware.py 的 `assemble` 函数，接口版本为 3。调用方可通过 validate 在成品写入前核对已编号的页面。
 
 ## 离线资源和版本
 
@@ -57,7 +59,7 @@ slides_01_open.html 的最小示例如下。
 
 ## 引擎与投屏检查
 
-通用模块 3.0.0 使用 ENGINE_API 3，可独立运行。制作标准见 [课件制作通则](references/production.md)。模板统一换行后校验，课程样式和行为放在工程的 custom.css 和 custom.js。运行 --qa 后在浏览器打开工程内的 layout_check.html。问题标题、原文、译文、拼音、释义优先用内置组件。自定义页面可在相应文本容器写 data-reading-role="question"、"passage"、"translation"、"pinyin"、"gloss"。普通教学文字默认按 40px 下限检查。实测按 960 高等比折算，720p、1080p、2160p 正文对应下限分别为 30、45、90 CSS px。多分辨率通过后还需检查图片底纹、动态画面、SVG、画布和真实投屏。旧 HTML 已内嵌原模板，升级后需从原工程重新组装。
+通用模块 3.1.0 使用 ENGINE_API 3，采用 **1920×1080 锁定等比缩放舞台**，可独立运行。制作标准见 [课件制作通则](references/production.md)。模板统一换行后校验，课程样式和行为放在工程的 custom.css 和 custom.js。运行 --qa 后在浏览器打开工程内的 layout_check.html。问题标题、原文、译文、拼音、释义优先用内置组件。自定义页面可在相应文本容器写 data-reading-role="question"、"passage"、"translation"、"pinyin"、"gloss"。普通教学文字默认按 1920×1080 下 40px 下限（≈ PPT 20 号字）检查，720p、1080p、2160p 正文对应实显下限分别为 26.7、40、80 CSS px。多分辨率通过后还需检查图片底纹、动态画面、SVG、画布和真实投屏。旧 HTML 已内嵌原模板，升级后需从原工程重新组装。
 
 在通用目录用 Node.js 22.13+ 和 jsdom 29 运行 `node tests/navigation.cjs`，模拟按键、触屏、全屏状态与异常。维护者同时检出两个仓库时可再运行 `node tests/navigation.cjs ../junior-chinese-courseware/scripts/assemble_courseware.py --legacy --html-only` 核对编辑模式。实际触控屏、翻页笔和浏览器全屏另行试播。
 

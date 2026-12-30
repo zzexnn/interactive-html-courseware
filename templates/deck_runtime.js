@@ -1,8 +1,8 @@
 /* ==========================================================================
-   4K Classroom Courseware Runtime Controller
-   Includes: Calibrated 4K Scaling, Step/Tap Anti-Spoiler Engine, Inline Gloss
-   & Audio Recitation, Eye-Icon Slide Hiding, Full-Screen 16:9 Thumbnail Sorter
-   with Save Guard, and Clean Single-File Offline HTML Exporter.
+   4K Classroom Courseware Runtime Controller (1920x1080 Locked Scaled Stage)
+   Includes: 1920x1080 Proportional Fitting, Step/Tap Anti-Spoiler Engine,
+   Zero-Jump Marks & Word Bank, Edit-Safe Counter Roll-Up, Opt-In Web Audio
+   Foley Synthesizer, Static/Edit Mode Contract, and Clean Single-File Export.
    ========================================================================== */
 (function () {
   const SVG_EYE_OPEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
@@ -11,12 +11,90 @@
   let userFontScale = 1;
   try { userFontScale = Number(localStorage.getItem('cw_user_scale')) || 1; } catch {}
   const classroomScales = [1, 1.08, 1.16];
-  if (!classroomScales.includes(userFontScale)) userFontScale=1;
+  if (!classroomScales.includes(userFontScale)) userFontScale = 1;
   function updateViewportScale() {
-    const effH = Math.min(window.innerHeight || 960, (window.innerWidth || 1707) * 0.5625);
-    const finalScale = Math.max(0.58, effH / 960) * userFontScale;
-    document.documentElement.style.setProperty('--scale', finalScale.toFixed(4));
+    const vw = window.innerWidth || 1920;
+    const vh = window.innerHeight || 1080;
+    const stageScale = Math.max(0.2, Math.min(vw / 1920, vh / 1080));
+    const sx = Math.round((vw - 1920 * stageScale) / 2);
+    const sy = Math.round((vh - 1080 * stageScale) / 2);
+    const root = document.documentElement.style;
+    root.setProperty('--stage-scale', stageScale.toFixed(5));
+    root.setProperty('--stage-x', sx + 'px');
+    root.setProperty('--stage-y', sy + 'px');
+    root.setProperty('--scale', String(userFontScale));
   }
+
+  const isStaticMode = () => !!window.__cwStatic || document.body.classList.contains('is-static');
+  const isEditingMode = () => document.body.classList.contains('junior-editing') || document.body.classList.contains('is-editing');
+
+  // Lightweight zero-asset Web Audio foley synthesizer (opt-in per deck or via data-sound).
+  const cwSound = (() => {
+    let ctx = null;
+    let muted = false;
+    try { muted = localStorage.getItem('cw_sound_muted') === '1'; } catch {}
+    function getCtx() {
+      if (!ctx) {
+        const Ctor = window.AudioContext || window.webkitAudioContext;
+        if (!Ctor) return null;
+        try { ctx = new Ctor(); } catch { return null; }
+      }
+      if (ctx.state === 'suspended') { try { ctx.resume(); } catch {} }
+      return ctx;
+    }
+    function tone(f0, f1, dur, type = 'sine', vol = 0.12, dt = 0) {
+      if (muted || isStaticMode() || isEditingMode()) return;
+      const c = getCtx();
+      if (!c) return;
+      const t = c.currentTime + (dt || 0);
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t);
+      if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(c.destination);
+      o.start(t); o.stop(t + dur + 0.04);
+    }
+    function play(kind, delay = 0) {
+      if (!kind || muted || isStaticMode() || isEditingMode()) return;
+      if (kind === 'tick') tone(880, 660, 0.08, 'triangle', 0.07, delay);
+      else if (kind === 'ok') { tone(659, 659, 0.15, 'sine', 0.11, delay); tone(988, 988, 0.28, 'sine', 0.11, delay + 0.11); }
+      else if (kind === 'no') tone(233, 196, 0.26, 'triangle', 0.11, delay);
+      else if (kind === 'pluck') { tone(392, 390, 0.45, 'triangle', 0.11, delay); tone(784, 780, 0.32, 'sine', 0.05, delay); }
+      else if (kind === 'bell') { tone(523, 523, 1.2, 'sine', 0.09, delay); tone(1046, 1046, 0.8, 'sine', 0.04, delay); tone(1568, 1568, 0.45, 'sine', 0.02, delay); }
+      else if (kind === 'win') [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.32, 'sine', 0.10, delay + i * 0.12));
+      else if (kind === 'drum') { tone(150, 52, 0.32, 'sine', 0.26, delay); tone(98, 45, 0.38, 'triangle', 0.14, delay); }
+      else if (kind === 'thud') tone(190, 70, 0.16, 'sine', 0.26, delay);
+      else if (kind === 'clink') {
+        const c = getCtx(); if (!c) return;
+        const t = c.currentTime + (delay || 0), g = c.createGain();
+        g.connect(c.destination);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.14, t + 0.004);
+        g.gain.exponentialRampToValueAtTime(0.0005, t + 0.48);
+        [2860, 4190, 5630, 7480].forEach((f, i) => {
+          const o = c.createOscillator(), og = c.createGain();
+          o.type = i ? 'sine' : 'triangle';
+          o.frequency.setValueAtTime(f * (1 + (Math.random() - 0.5) * 0.03), t);
+          og.gain.value = [1, 0.7, 0.4, 0.22][i];
+          o.connect(og); og.connect(g); o.start(t); o.stop(t + 0.52);
+        });
+      }
+    }
+    return {
+      play, tone,
+      isMuted: () => muted,
+      setMuted(v) {
+        muted = !!v;
+        try { localStorage.setItem('cw_sound_muted', muted ? '1' : '0'); } catch {}
+        document.dispatchEvent(new CustomEvent('cw:soundchange', { detail: { muted } }));
+      },
+      toggleMute() { this.setMuted(!muted); return muted; }
+    };
+  })();
+  window.cwSound = cwSound;
 
   // Capture the authored markup before any lesson script, drawing or answer can mutate it.
   // Rebuild from that markup so custom widgets and open notes cannot leak into a new class.
@@ -43,12 +121,13 @@
     body.dataset.exportId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     cloneDoc.append(document.head.cloneNode(true), body);
     const dest = body.querySelector('#stageWrap');
+    const anchor = dest.querySelector(':scope > .cw-stage-frame');
     const slides = new Map(Array.from(dest.querySelectorAll('.slide-card'), s => [s.dataset.slideId, s]));
     for (const current of document.querySelectorAll('#stageWrap .slide-card')) {
       const clean = slides.get(current.dataset.slideId);
       if (!clean) continue;
       clean.dataset.hiddenSlide = String(current.dataset.hiddenSlide === 'true');
-      dest.appendChild(clean);
+      dest.insertBefore(clean, anchor || null);
     }
     const embedded = body.querySelector('#embeddedImagesData');
     if (embedded) embedded.textContent = document.getElementById('embeddedImagesData').textContent;
@@ -70,6 +149,7 @@
   window.exportOfflineSingleFile = exportOfflineSingleFile;
 
   function bootCourseware() {
+    if (window.__cwStatic) document.body.classList.add('is-static');
     updateViewportScale();
     window.addEventListener('resize', updateViewportScale);
 
@@ -114,10 +194,11 @@
       }
     } catch {}
 
+    const stageChromeAnchor = stageContainer.querySelector(':scope > .cw-stage-frame');
     const applyOrderToDom = (orderIds) => {
       orderIds.forEach((id) => {
         const el = slideMap.get(id);
-        if (el) stageContainer.appendChild(el);
+        if (el) stageContainer.insertBefore(el, stageChromeAnchor || null);
       });
     };
     applyOrderToDom(committedOrder);
@@ -153,8 +234,8 @@
     const patches = Array.from(stageContainer.querySelectorAll('.cw-plane > video[data-motion-window]'));
     const reduced = patches.length && window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let motionPaused = false;
-    const allowMotion = v => !window.__cwStatic && !document.querySelector('#cwClass [data-blank]:not([hidden])') && !motionPaused && !document.hidden &&
-      !reduced?.matches && !document.body.classList.contains('junior-editing') &&
+    const allowMotion = v => !isStaticMode() && !document.querySelector('#cwClass [data-blank]:not([hidden])') && !motionPaused && !document.hidden &&
+      !reduced?.matches && !isEditingMode() &&
       !!v.closest('.slide-card.is-active') && !v.closest('[data-scene-at]:not(.cw-shown)');
     function syncMotion() {
       for (const v of patches) {
@@ -199,12 +280,86 @@
       document.addEventListener('cw:slidechange', syncMotion);
       document.addEventListener('cw:uncover', syncMotion);
       reduced?.addEventListener?.('change', () => { syncButton(); syncMotion(); });
-      new MutationObserver(syncMotion).observe(document.body, {attributes:true, attributeFilter:['class']});
     }
+
+    // Edit-safe counter roll-up: preserves exact authored/edited text and skips in static/edit modes.
+    function stopCountUps(slideEl) {
+      if (!slideEl) return;
+      slideEl.querySelectorAll('[data-count]').forEach(el => {
+        if (el._cwRaf) { cancelAnimationFrame(el._cwRaf); el._cwRaf = 0; }
+        if (el.hasAttribute('data-cw-n')) {
+          el.textContent = el.getAttribute('data-cw-n');
+          el.removeAttribute('data-cw-n');
+        }
+        el._cwCounted = false;
+      });
+    }
+    function runCountUps(slideEl) {
+      if (!slideEl || isStaticMode() || isEditingMode() || !slideEl.classList.contains('is-active')) return;
+      slideEl.querySelectorAll('[data-count]').forEach(el => {
+        const host = el.closest('[data-step]');
+        const active = !host || host.classList.contains('is-step-shown');
+        if (!active) { el._cwCounted = false; return; }
+        if (el._cwCounted) return;
+        el._cwCounted = true;
+        const raw = el.getAttribute('data-cw-n') || el.textContent;
+        const match = String(raw).match(/^([^0-9]*)([\d,]+)(.*)$/);
+        if (!match) return;
+        const target = parseInt(match[2].replace(/,/g, ''), 10);
+        if (!Number.isFinite(target) || target <= 0) return;
+        const useComma = match[2].includes(',');
+        const dur = Number(el.dataset.count) || (target >= 1000 ? 1500 : 1000);
+        el.setAttribute('data-cw-n', raw);
+        let t0 = 0;
+        const tick = (now) => {
+          if (isStaticMode() || isEditingMode() || !slideEl.classList.contains('is-active')) {
+            el.textContent = raw; el.removeAttribute('data-cw-n'); el._cwRaf = 0; return;
+          }
+          if (!t0) t0 = now;
+          const p = Math.min(1, (now - t0) / dur);
+          const cur = Math.round(target * (1 - Math.pow(1 - p, 3)));
+          el.textContent = match[1] + (useComma ? cur.toLocaleString('en-US') : String(cur)) + match[3];
+          if (p < 1) el._cwRaf = requestAnimationFrame(tick);
+          else { el.textContent = raw; el.removeAttribute('data-cw-n'); el._cwRaf = 0; }
+        };
+        el._cwRaf = requestAnimationFrame(tick);
+      });
+    }
+
+    // Sync .is-editing with .junior-editing and emit cw:modechange for custom interactive widgets.
+    let lastEditing = isEditingMode();
+    new MutationObserver(() => {
+      const nowEditing = document.body.classList.contains('junior-editing');
+      if (nowEditing !== document.body.classList.contains('is-editing')) {
+        document.body.classList.toggle('is-editing', nowEditing);
+      }
+      if (nowEditing !== lastEditing) {
+        lastEditing = nowEditing;
+        if (nowEditing) stopCountUps(slideMap.get(currentSlideId));
+        document.dispatchEvent(new CustomEvent('cw:modechange', {
+          detail: { editing: nowEditing, static: isStaticMode() }
+        }));
+      }
+      if (patches.length) syncMotion();
+    }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
     const getOrderedSteps = (slideEl) =>
       Array.from(slideEl.querySelectorAll('[data-step]'))
         .sort((a, b) => (Number(a.dataset.step) || 0) - (Number(b.dataset.step) || 0));
+
+    const syncBank = (slideEl) => {
+      const banks = slideEl.querySelectorAll('.bank');
+      if (!banks.length) return;
+      const used = new Set();
+      slideEl.querySelectorAll('.fill.is-step-shown').forEach(el => {
+        const inner = el.querySelector(':scope > .rv-a, :scope > .a') || el;
+        const txt = inner.textContent.trim();
+        if (txt) used.add(txt);
+      });
+      banks.forEach(bank => {
+        bank.querySelectorAll('li').forEach(li => li.classList.toggle('is-used', used.has(li.textContent.trim())));
+      });
+    };
 
     const syncStepDots = (slideEl) => {
       const strip = slideEl.querySelector('[data-step-dots]');
@@ -223,12 +378,14 @@
       if (cues.length) {
         const shown = new Set(steps.filter(el => el.classList.contains('is-step-shown')).map(el => el.dataset.step));
         for (const cue of cues) {
-          const on=shown.has(cue.dataset.sceneAt || cue.dataset.cwAt);
-          cue.classList.toggle('cw-shown',on);
-          if(!on && cue.hasAttribute('data-cw-at'))cue.querySelectorAll('video,audio').forEach(v=>v.pause());
+          const on = shown.has(cue.dataset.sceneAt || cue.dataset.cwAt);
+          cue.classList.toggle('cw-shown', on);
+          if (!on && cue.hasAttribute('data-cw-at')) cue.querySelectorAll('video,audio').forEach(v => v.pause());
         }
         if (slideEl.classList.contains('is-active')) syncMotion();
       }
+      syncBank(slideEl);
+      runCountUps(slideEl);
       if (!strip) return;
       strip.innerHTML = steps
         .map((el) => `<span class="step-dot${el.classList.contains('is-step-shown') ? ' is-done' : ''}"></span>`)
@@ -246,8 +403,11 @@
       });
     }
     function clearActivities(slide) {
-      slide.querySelectorAll('button[data-evidence],button[data-points],button[data-variant]')
+      slide.querySelectorAll('button[data-evidence],button[data-points],button[data-variant],button[data-v]')
         .forEach(el => el.setAttribute('aria-pressed', 'false'));
+      [slide, ...slide.querySelectorAll('[data-v-host]')].forEach(host => {
+        Array.from(host.classList).filter(c => c.startsWith('is-v-')).forEach(c => host.classList.remove(c));
+      });
       updateScores(slide);
     }
     function bindActivities(slide) {
@@ -256,8 +416,27 @@
         .forEach(btn => btn.addEventListener('click', event => {
           event.stopPropagation();
           btn.setAttribute('aria-pressed', String(btn.getAttribute('aria-pressed') !== 'true'));
+          if (btn.dataset.sound) cwSound.play(btn.dataset.sound);
           if (btn.hasAttribute('data-points')) updateScores(slide);
         }));
+      slide.querySelectorAll('button[data-v]').forEach(btn => btn.addEventListener('click', event => {
+        event.stopPropagation();
+        const host = btn.closest('[data-v-host]') || slide;
+        const val = btn.dataset.v;
+        const cls = 'is-v-' + val;
+        const wasOn = host.classList.contains(cls);
+        Array.from(host.classList).filter(c => c.startsWith('is-v-')).forEach(c => host.classList.remove(c));
+        const nextOn = wasOn ? host.hasAttribute('data-keep') : true;
+        if (nextOn && val) host.classList.add(cls);
+        host.querySelectorAll('button[data-v]').forEach(b => {
+          if ((b.closest('[data-v-host]') || slide) === host) {
+            b.setAttribute('aria-pressed', String(nextOn && b.dataset.v === val));
+          }
+        });
+        if (btn.dataset.sound) cwSound.play(btn.dataset.sound);
+      }));
+      slide.querySelectorAll('[data-sound]:not([data-step]):not([data-evidence]):not([data-points]):not([data-variant]):not([data-v])')
+        .forEach(el => el.addEventListener('click', () => cwSound.play(el.dataset.sound)));
     }
 
     function bindSlide(slideEl) {
@@ -274,7 +453,8 @@
                 .forEach(el => el.classList.remove('is-step-shown'));
             }
           }
-          stepEl.classList.toggle('is-step-shown');
+          const shown = stepEl.classList.toggle('is-step-shown');
+          if (shown && stepEl.dataset.sound) cwSound.play(stepEl.dataset.sound);
           syncStepDots(slideEl);
         };
         stepEl.addEventListener('click', toggle);
@@ -436,15 +616,22 @@
       // Keep page-local media at the last position for a manual resume.
       // The global recitation player intentionally spans slides.
       if (id !== currentSlideId) {
-        slideMap.get(currentSlideId)?.querySelectorAll('video, audio').forEach(media => media.pause());
+        const prev = slideMap.get(currentSlideId);
+        prev?.querySelectorAll('video, audio').forEach(media => media.pause());
+        stopCountUps(prev);
       }
       committedOrder.forEach((sid) => slideMap.get(sid).classList.toggle('is-active', sid === id));
       currentSlideId = id;
+      const activeSlide = slideMap.get(id);
+      const isFull = activeSlide.hasAttribute('data-full-bleed') ||
+        !!activeSlide.querySelector('.cover-atmospheric-stage, .fullbleed-scenic-stage');
+      stageContainer.classList.toggle('is-full-stage', isFull);
       stageContainer.scrollTop = 0;
       if (settingsPopover) settingsPopover.hidden = true;
       renderOutlineAndCounter();
+      runCountUps(activeSlide);
       if (window.CoursewareAtmo) requestAnimationFrame(() => window.CoursewareAtmo.refreshActiveSlide());
-      document.dispatchEvent(new CustomEvent('cw:slidechange', { detail: { slideId: id, slideEl: slideMap.get(id) } }));
+      document.dispatchEvent(new CustomEvent('cw:slidechange', { detail: { slideId: id, slideEl: activeSlide } }));
     };
 
     const goVisibleDelta = (delta) => {
@@ -460,6 +647,7 @@
       const nextStep = getOrderedSteps(curSlide).find((el) => !el.classList.contains('is-step-shown'));
       if (nextStep) {
         nextStep.classList.add('is-step-shown');
+        if (nextStep.dataset.sound) cwSound.play(nextStep.dataset.sound);
         syncStepDots(curSlide);
         return;
       }
@@ -565,6 +753,7 @@
       });
       syncAudioButtons(false);
       slideMap.forEach((s, id) => {
+        stopCountUps(s);
         clearActivities(s);
         const initial = initialById.get(id);
         s.querySelectorAll('.is-step-shown').forEach(el => el.classList.remove('is-step-shown'));
@@ -735,7 +924,7 @@
       const syncThumbScales = () => {
         gridEl.querySelectorAll('.sorter-thumb-viewport').forEach((vp) => {
           const w = vp.clientWidth || 300;
-          vp.style.setProperty('--thumb-scale', (w / 1707).toFixed(4));
+          vp.style.setProperty('--thumb-scale', (w / 1920).toFixed(4));
         });
       };
 
@@ -997,7 +1186,11 @@
       slideMap.get(id).dataset.hiddenSlide = String(hiddenIds.has(id));
     });
     goToSlideId(currentSlideId);
-    window.CoursewareDeck = { syncEditedSteps:syncStepDots, resetClassroom, goToSlideId, goVisibleDelta, stepForward, stepBackward, toggleSlideHidden, commitNewSlideOrder };
+    window.CoursewareDeck = {
+      syncEditedSteps: syncStepDots, resetClassroom, goToSlideId, goVisibleDelta,
+      stepForward, stepBackward, toggleSlideHidden, commitNewSlideOrder,
+      isStatic: isStaticMode, isEditing: isEditingMode, sound: cwSound
+    };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootCourseware);

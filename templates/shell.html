@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{TITLE}}</title>
+  <style id="embeddedFontsCss">
+{{EMBEDDED_FONTS_CSS}}
+  </style>
   <style id="baseCoursewareCss">
 {{BASE_CSS}}
 {{MODULE_CSS}}
@@ -13,11 +16,13 @@
   </style>
   {{QA_HEAD}}
 </head>
-<body data-periods="{{PERIODS}}" data-theme="{{THEME}}" data-deck-id="{{DECK_ID}}" data-revision="{{REVISION}}">
+<body data-periods="{{PERIODS}}" data-theme="{{THEME}}" data-deck-id="{{DECK_ID}}" data-revision="{{REVISION}}"{{CRAFT_ATTRS}}>
   <audio id="globalAudio" preload="auto"{{AUDIO_SRC_ATTR}}></audio>
 
   <main id="stageWrap">
 {{SLIDES_HTML}}
+    <div class="cw-stage-frame" aria-hidden="true" data-ppt-art></div>
+    <div class="cw-stage-progress" aria-hidden="true" data-ppt-art><span class="cw-stage-progress-fill"></span></div>
   </main>
 
   <nav class="deck-hud-dock" aria-label="课堂导航栏">

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import argparse
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 import hashlib
@@ -19,8 +19,22 @@ import sys
 from pathlib import Path
 
 ENGINE_API = 3
-ENGINE_VERSION = "3.0.0"
-FONT_RULES = {"floor":40, "body":43, "literary":54, "question-title":38, "slide-title":35, "cover":82}
+ENGINE_VERSION = "3.1.0"
+FONT_RULES = {"floor":40, "body":44, "literary":56, "question-title":48, "slide-title":56, "cover":128}
+FONT_ROLE_FALLBACKS = {
+    "display": '"Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif',
+    "serif": '"Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong", "SimSun", serif',
+    "kai": '"Kaiti SC", "STKaiti", "KaiTi", "FangSong", serif',
+    "sans": '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif',
+    "pinyin": '"Microsoft YaHei", "Segoe UI", "PingFang SC", sans-serif',
+}
+CRAFT_KEYS = {"grain", "frame", "progress_track", "sound"}
+PROGRESS_TRACK_MODES = {"none", "line", "temp"}
+SUBSET_BASE_CHARS = (
+    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    " !?.,:;+-*/=()[]{}<>%&'\"—…·《》“”‘’、，。！？；：（）【】"
+    "āáǎàōóǒòēéěèīíǐìūúǔùǖǘǚǜüêńňɡɑ"
+)
 
 
 def check_templates():
@@ -39,13 +53,13 @@ def check_templates():
 
 
 TEMPLATE_DIGESTS = {
-    "classroom_tools.js": "858369a304cd907575ae139806576dcc84e8fce54faf2e1d768e38d50f932b87",
+    "classroom_tools.js": "c6cda5f2c6a313f60c3e2cc55a8c90461887056766ea908a0fafa7684ed92f4c",
     "atmosphere_engine.js": "c314c842c157201a6816256629c9f9a3bdad2fd9b166d7ef03a02cd158bf5583",
-    "base_courseware.css": "65aa42d6ff753a2e22ee69df81854d0354d6eb1f809e9dce5e75cf46cafae64d",
-    "deck_runtime.js": "b2e54ef05bd0ea33906dcfc1d6fb6d990b0ada1efa1f6de5fa2ce0d1bacd55a8",
-    "layout_check.html": "708db4ba098a4554061d68c7d8231553ad4b7c045bbfd3d1cf677e7a049585ab",
-    "layout_check.js": "222257678cf1b4ec8be75e8ca50159c9fad366e5b7725ca174350843910e6046",
-    "shell.html": "eb487c669b822088df682efb795298bf62baeb2a501a88ea58cca92e78841882"
+    "base_courseware.css": "229b504f4d7c4c6eff1d63e952fc1b5c55392a6284789cc808aa8291dda571f5",
+    "deck_runtime.js": "64e22947dabc5597015809da970fbddfe2105bfce6f192fd600447fce565f512",
+    "layout_check.html": "8348c9ed04f43a2a4b7ae680f58a67ab4ac9d45f6cfa763c0fe40bc0eb379bf7",
+    "layout_check.js": "51cc48f03e4c665698309e7dae751694621b0cfc994566b45c4ccf37655c3bcf",
+    "shell.html": "4c832352a187bbfbb103f6880721c4260b49c119d1d01760d3310fc87b713189"
 }
 
 VALID_THEMES = {
@@ -66,6 +80,113 @@ BANNED_QUESTION_PREFIXES = (
 BANNED_META_EYEBROW_LABELS = ("设问", "课堂设问", "问题一", "问题二", "问题三")
 
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def build_craft_attrs(manifest: dict) -> str:
+    craft = manifest.get("craft")
+    if craft is None:
+        return ""
+    if not isinstance(craft, dict):
+        raise ValueError("manifest.craft 应为 JSON 对象")
+    unknown = set(craft) - CRAFT_KEYS
+    if unknown:
+        raise ValueError("manifest.craft 含未支持的配置项：" + ", ".join(sorted(unknown)))
+    parts: list[str] = []
+    if craft.get("grain"):
+        parts.append('data-grain="on"')
+    if craft.get("frame"):
+        parts.append('data-frame="on"')
+    track = craft.get("progress_track", "none")
+    if track not in PROGRESS_TRACK_MODES:
+        raise ValueError("manifest.craft.progress_track 仅支持 none、line 或 temp")
+    if track != "none":
+        parts.append(f'data-progress-track="{track}"')
+    if craft.get("sound"):
+        parts.append('data-sound="on"')
+    return (" " + " ".join(parts)) if parts else ""
+
+
+def collect_used_chars(title: str, slides_html: str) -> str:
+    stripped = re.sub(r"<(?:script|style)\b[\s\S]*?</(?:script|style)>", "", slides_html, flags=re.I)
+    attr_texts = re.findall(r'data-(?:title|prompt|note)="([^"]*)"', stripped)
+    body_text = re.sub(r"<[^>]+>", "", stripped)
+    raw = "".join([SUBSET_BASE_CHARS, title, body_text, *attr_texts])
+    return "".join(sorted(set(unescape(raw))))
+
+
+def build_embedded_fonts_css(build_dir: Path, manifest: dict, used_chars: str) -> str:
+    fonts = manifest.get("fonts")
+    if not fonts:
+        return ""
+    if not isinstance(fonts, list):
+        raise ValueError("manifest.fonts 应为字体配置数组")
+    try:
+        from fontTools.ttLib import TTFont  # type: ignore
+        from fontTools.subset import Options, Subsetter  # type: ignore
+    except ImportError:
+        print("[WARN] 未安装 fonttools，跳过离线字体子集化，已回退至系统字体栈。", file=sys.stderr)
+        return ""
+
+    try:
+        import brotli  # type: ignore  # noqa: F401
+        has_woff2 = True
+    except ImportError:
+        has_woff2 = False
+
+    rules: list[str] = []
+    role_vars: dict[str, str] = {}
+    for entry in fonts:
+        if not isinstance(entry, dict):
+            raise ValueError("manifest.fonts 的每一项须为 JSON 对象")
+        family = str(entry.get("family") or "").strip()
+        rel = str(entry.get("file") or "").strip()
+        if not family or not rel:
+            raise ValueError("manifest.fonts 的每一项须包含 family 与 file")
+        if any(ch in family for ch in ('"', "'", "\n", "\r", ";", "}", "<")):
+            raise ValueError(f"字体名称不合法：{family}")
+        p = Path(rel)
+        font_path = p if p.is_absolute() else build_dir / p
+        if not font_path.is_file() or not font_path.stat().st_size:
+            raise ValueError(f"字体文件不存在或为空 {font_path}")
+        weight = str(entry.get("weight") or "400").strip()
+        style = str(entry.get("style") or "normal").strip()
+        role = str(entry.get("role") or "").strip()
+        if role and role not in FONT_ROLE_FALLBACKS:
+            raise ValueError(f"不支持的字体角色 {role}，可选：{', '.join(sorted(FONT_ROLE_FALLBACKS))}")
+        extra_chars = str(entry.get("extra_chars") or "")
+        chars = "".join(sorted(set(used_chars + extra_chars)))
+
+        tt = TTFont(str(font_path))
+        try:
+            opts = Options()
+            opts.layout_features = ["*"]
+            opts.name_IDs = [1, 2]
+            opts.desubroutinize = True
+            subsetter = Subsetter(options=opts)
+            subsetter.populate(text=chars)
+            subsetter.subset(tt)
+            buf = io.BytesIO()
+            if has_woff2:
+                tt.flavor = "woff2"
+                mime, fmt = "font/woff2", "woff2"
+            else:
+                tt.flavor = None
+                mime, fmt = "font/ttf", "truetype"
+            tt.save(buf)
+        finally:
+            tt.close()
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        rules.append(
+            f'@font-face {{ font-family: "{family}"; font-weight: {weight}; font-style: {style}; '
+            f'font-display: swap; src: url("data:{mime};base64,{b64}") format("{fmt}"); }}'
+        )
+        if role:
+            role_vars[role] = f'"{family}", {FONT_ROLE_FALLBACKS[role]}'
+
+    if role_vars:
+        decls = " ".join(f"--font-embedded-{role}: {stack};" for role, stack in role_vars.items())
+        rules.append(f":root {{ {decls} }}")
+    return "\n".join(rules)
 
 
 def encode_image_to_data_uri(img_path: Path, max_edge: int = 1920, quality: int = 86) -> str:
@@ -141,11 +262,14 @@ def normalize_slide_ids(slides_html: str) -> tuple[str, int]:
 
 def audit_slides_html(slides_html: str) -> list[str]:
     warnings: list[str] = []
-    for svg_match in re.finditer(r"<svg\b[\s\S]*?</svg>", slides_html, flags=re.IGNORECASE):
+    for svg_match in re.finditer(r"<svg\b([^>]*)>[\s\S]*?</svg>", slides_html, flags=re.IGNORECASE):
+        head_attrs = svg_match.group(1)
+        if re.search(r"\bdata-viz\b|\bcw-viz\b", head_attrs, flags=re.IGNORECASE):
+            continue
         lines = svg_match.group(0).count("\n") + 1
         if lines > 30:
             warnings.append(
-                f"Found large inline <svg> ({lines} lines). Avoid hand-coding complex representational SVGs; use data-atmo Canvas presets + data-img-slot instead."
+                f"Found large inline <svg> ({lines} lines). Avoid hand-coding complex representational SVGs; use data-atmo Canvas presets + data-img-slot (or mark intentional data charts with data-viz)."
             )
     for q_match in re.finditer(r'class="[^"]*slide-question-title[^"]*"[^>]*>([\s\S]*?)</h\d>', slides_html):
         q_text = re.sub(r"<[^>]+>", "", q_match.group(1)).strip()
@@ -481,6 +605,11 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
 
     missing_slots = [item for item in image_slots if item["slot"] not in embedded_map]
 
+    # Optional craft flags & subsetted offline fonts
+    craft_attrs = build_craft_attrs(manifest)
+    used_chars = collect_used_chars(title, slides_html)
+    embedded_fonts_css = build_embedded_fonts_css(build_dir, manifest, used_chars)
+
     # Assemble final HTML from templates
     shell = (tpl_dir / "shell.html").read_text(encoding="utf-8-sig")
     base_css = (tpl_dir / "base_courseware.css").read_text(encoding="utf-8-sig")
@@ -490,7 +619,7 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
 
     for style in [custom_css, *re.findall(r"<style\b[^>]*>(.*?)</style>", raw_slides, re.I | re.S),
                   *[item[1] for item in re.findall(r"""\sstyle\s*=\s*(["'])(.*?)\1""", raw_slides, re.I | re.S)]]:
-        if re.search(r"(?:^|[;{])\s*--(?:scale|fs-[\w-]+)\s*:", re.sub(r"/\*.*?\*/","",style,flags=re.S)):
+        if re.search(r"(?:^|[;{])\s*--(?:scale|stage-(?:w|h|scale|x|y)|fs-[\w-]+)\s*:", re.sub(r"/\*.*?\*/","",style,flags=re.S)):
             raise ValueError("请勿覆盖统一缩放或字号变量。使用模板字号，对超长内容分步或拆页。")
     if qa:
         wrapper = (tpl_dir / "layout_check.html").read_text(encoding="utf-8-sig")
@@ -498,7 +627,7 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
 
     # Keep classroom settings only for this version of the actual lesson.
     revision = hashlib.sha256(ENGINE_VERSION.encode("ascii"))
-    for part in (title, theme, slides_html, custom_css, custom_js, audio_attr):
+    for part in (title, theme, craft_attrs, embedded_fonts_css, slides_html, custom_css, custom_js, audio_attr):
         revision.update(part.encode("utf-8"))
         revision.update(b"\0")
     # Slot images are stored separately from the slide markup. Hash the delivered
@@ -510,6 +639,7 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
     # Expand placeholders in the shell only. Literal braces in lesson text or custom code survive.
     fields = {
         "REVISION": revision.hexdigest()[:24], "TITLE": escape(title), "THEME": theme, "DECK_ID": escape(deck_id),
+        "CRAFT_ATTRS": craft_attrs, "EMBEDDED_FONTS_CSS": embedded_fonts_css,
         "AUDIO_SRC_ATTR": audio_attr, "BASE_CSS": base_css, "CUSTOM_CSS": custom_css,
         "SLIDES_HTML": slides_html,
         "PERIODS": escape(json.dumps(manifest.get("block_periods") or {}, ensure_ascii=False)),
