@@ -17,6 +17,8 @@ window.addEventListener('load', async () => {
       throw Error('浏览器未完成画面布局，请保持检查页可见后重试');
     }
     await waitForLayout(stage);
+    // Initial sandboxed frame dimensions may be zero until its first layout.
+    window.dispatchEvent(new Event('resize'));
     await new Promise(resolve => setTimeout(resolve, 30));
     const slides = Array.from(stage.querySelectorAll('.slide-card'));
     const hud = document.querySelector('.deck-hud-dock');
@@ -188,6 +190,7 @@ window.addEventListener('load', async () => {
           warn('答案仍隐藏 '+el.textContent.trim().slice(0,12)+' · '+node.className+' '+style.visibility+' '+style.opacity+' '+node.offsetWidth+'×'+node.offsetHeight);
         }
       }
+      await inspectModuleSlide(s, label, deck, issues, steps);
       scan('初始');
       // Exercise the click path separately. Advancing by keyboard alone can mask inert buttons.
       const first = steps.slice().sort((a,b)=>Number(a.dataset.step)-Number(b.dataset.step))[0];

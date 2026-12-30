@@ -6,10 +6,12 @@
   <title>{{TITLE}}</title>
   <style id="baseCoursewareCss">
 {{BASE_CSS}}
+{{MODULE_CSS}}
   </style>
   <style id="customCoursewareCss">
 {{CUSTOM_CSS}}
   </style>
+  {{QA_HEAD}}
 </head>
 <body data-periods="{{PERIODS}}" data-theme="{{THEME}}" data-deck-id="{{DECK_ID}}" data-revision="{{REVISION}}">
   <audio id="globalAudio" preload="auto"{{AUDIO_SRC_ATTR}}></audio>
@@ -100,10 +102,16 @@
 {{ATMO_JS}}
   </script>
   <script id="deckRuntimeJs">
+(function () {
+  function installModules(originalBody, exportOfflineSingleFile) {
+{{MODULE_JS}}
+  }
 {{RUNTIME_JS}}
+})();
   </script>
   <script id="customCoursewareJs">
 {{CUSTOM_JS}}
   </script>
+  {{QA_SCRIPT}}
 </body>
 </html>

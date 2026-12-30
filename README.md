@@ -35,20 +35,7 @@ slides_01_open.html 的最小示例如下。
 - 自定义拖动或横向操作区标 `data-no-swipe`，避免与翻页冲突。旧 HTML 需要重新组装才能获得新版操作。
 
 
-### 课堂工具与页面管理
-
-| 用途 | 操作 |
-| --- | --- |
-| 跳页 | 点页码或按 G 打开总览，选中缩略图后点“跳转”。也可用方向键选页并回车。Home / End 到首尾可见页。“工具”中的上下页和页码框直接跨页，使用放映栏的可见页编号 |
-| 课时 | 有多个可见课时时，“工具”显示各课时入口，数字 1–9 跳到对应课时首个可见页。隐藏的页面仍可在设置中恢复 |
-| 批注 | 按 P 或选“工具 → 画笔”。可设颜色、粗细，局部擦除，撤笔或清本页。Ctrl / ⌘ + Z 撤笔，清本页也能撤销。点“完成”或按 Esc 后可继续点课件。翻回原页能看见本次批注 |
-| 遮屏 | B 或句点切黑屏，W 切白屏，单击或按键返回。课堂音视频暂停，必要时手动续播 |
-| 抽号 | 人数默认 50，可改。按 R 或点“抽号”，本轮不重复。改人数或点“新一轮”清空记录 |
-| 计时与计分 | T 启动、暂停或继续，工具内可改时长。翻页不打断计时，到时显示提醒。小组计分可增组、加减分和清零 |
-| 页面维护 | 总览中拖动换位或用小箭头微调。可新建文字页、复制、删除、撤销删除，至少保留一张可见页。尚未应用时可撤销本次调整。隐藏不删除内容 |
-| 课堂重置 | 在设置中重置互动，清除本次的笔迹、抽号、计时和分数。这些状态不写入课件。F 或 F5 切换全屏，N 查看备注 |
-
-页面增删和复制要先点“应用更改”，再保存或导出单文件，换电脑需带上新文件。仅调序和隐藏沿用浏览器记录。恢复默认顺序不会找回已经应用删除的页面。复制会继承原页文字、静图、内嵌媒体和通用互动，重新打开前核对一遍。依赖页面专属脚本或固定 ID 的交互建议在源工程里复制，必要时给原页标 data-no-duplicate。不要用隐藏或删除代替敏感内容清理。投屏时打开总览和抽屉，全班都能看到。
+[课堂工具与页面管理](references/controls.md) 含批注、计时、翻页、课时跳转和页面维护。
 
 ## 可选配置
 
@@ -68,12 +55,24 @@ slides_01_open.html 的最小示例如下。
 - 页面中 video、audio、source、img、track 的本地 src 和视频 poster 会按原文件内嵌。相对路径只从工程目录解析，指定输出目录的资源时须写明完整的相对路径。空跨页音频会中止组装。缺失、空文件、网络链接和 srcset 会中止组装。自定义 CSS、脚本动态加载的资源需另行内嵌，断网重开检查。翻页时暂停当前页的音视频，返回可手动续播。跨页音频保留播放状态。播放器内的横滑不触发翻页。
 - 通过 images 目录临时显示的图片，在浏览器中按图位名导入后再导出。核对导入数量及实际图位。重新组装时加 --qa 刷新投屏检查页，旧检查页不代表本次结果。
 
-## 配套与投屏检查
+## 引擎与投屏检查
 
-本版为 2.3.0，使用 ENGINE_API 2。两端版本须相同。模板正文统一换行后校验，课程个性化样式和行为放在工程的 custom.css 和 custom.js。用语文组装器的 --check-pair 可独立检查配套。运行 --qa 后在浏览器打开工程内的 layout_check.html。问题标题、原文、译文、拼音、释义优先用内置组件。自定义页面可在相应文本容器写 data-reading-role="question"、"passage"、"translation"、"pinyin"、"gloss"。普通教学文字默认按 40px 下限检查。实测按 960 高等比折算，720p、1080p、2160p 正文对应下限分别为 30、45、90 CSS px。多分辨率通过后还需检查图片底纹、动态画面、SVG、画布和真实投屏。旧 HTML 已内嵌原模板，升级后需从原工程重新组装。
+通用模块 3.0.0 使用 ENGINE_API 3，可独立运行。制作标准见 [课件制作通则](references/production.md)。模板统一换行后校验，课程样式和行为放在工程的 custom.css 和 custom.js。运行 --qa 后在浏览器打开工程内的 layout_check.html。问题标题、原文、译文、拼音、释义优先用内置组件。自定义页面可在相应文本容器写 data-reading-role="question"、"passage"、"translation"、"pinyin"、"gloss"。普通教学文字默认按 40px 下限检查。实测按 960 高等比折算，720p、1080p、2160p 正文对应下限分别为 30、45、90 CSS px。多分辨率通过后还需检查图片底纹、动态画面、SVG、画布和真实投屏。旧 HTML 已内嵌原模板，升级后需从原工程重新组装。
 
-在通用目录用 Node.js 22.13+ 和 jsdom 29 运行 `node tests/navigation.cjs`，模拟按键、触屏、全屏状态与异常。配套安装后可再运行 `node tests/navigation.cjs ../junior-chinese-courseware/scripts/assemble_courseware.py --legacy --html-only` 核对编辑模式。实际触控屏、翻页笔和浏览器全屏另行试播。
+在通用目录用 Node.js 22.13+ 和 jsdom 29 运行 `node tests/navigation.cjs`，模拟按键、触屏、全屏状态与异常。维护者同时检出两个仓库时可再运行 `node tests/navigation.cjs ../junior-chinese-courseware/scripts/assemble_courseware.py --legacy --html-only` 核对编辑模式。实际触控屏、翻页笔和浏览器全屏另行试播。
 
 ## 图文与动态合成
 
 见 [选图、构图字段与可运行结构](references/scene-composition.md)。支持可选的局部静音短片、与原步骤联动的图层和随可见页更新的进度变量。旧工程无需补字段。用 Node.js 22+、jsdom 29 和 Python 3 执行 `node tests/navigation.cjs` 、`node tests/scenes.cjs` 和 `node tests/classroom.cjs`。媒体状态测试模拟播放事件，真实解码和投影效果另测。
+
+
+## 嵌入其他工具
+
+通过 Python 调用 assemble(build_dir, manifest, validate=..., extensions=..., publish=...)。扩展由调用方从可信的本地模块读取，清单不能注入扩展。以上三个关键字参数均可省略，独立入口不依赖任何学科仓库。
+
+- validate(html, count, warnings) 在写文件前校验页面，可以抛错阻止输出。
+- extensions 是可选字典。css 放在基础样式后。setup 在保存初始 DOM 后执行一次，可读取 originalBody 和 exportOfflineSingleFile(filename, asBlob)。返回 Blob 时不触发下载。运行时公开 CoursewareDeck.syncEditedSteps(slide) 以重新同步已编辑的步骤。
+- inspect_slide 是 QA 专用的异步函数体，可访问 slide、label、deck、issues、steps。只在独立检查页逐页调用，不进入成品。
+- publish(html_path, files) 接收成品 HTML 的绝对路径与全部待写文本的路径字典。提供该回调时由调用方负责写入与异常处理，支持和其他格式一起完成校验后提交。
+
+运行 `python3 -B -m unittest discover -s tests` 复查扩展边界。升级引擎时统一维护 references 中的制作通则与操作说明。不要将其他入口的私有模块加入本仓库。

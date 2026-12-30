@@ -18,8 +18,8 @@ import re
 import sys
 from pathlib import Path
 
-ENGINE_API = 2
-PAIR_VERSION = "2.3.0"
+ENGINE_API = 3
+ENGINE_VERSION = "3.0.0"
 FONT_RULES = {"floor":40, "body":43, "literary":54, "question-title":38, "slide-title":35, "cover":82}
 
 
@@ -35,17 +35,17 @@ def check_templates():
     for name, expected in TEMPLATE_DIGESTS.items():
         text = (tpl / name).read_text(encoding="utf-8-sig")
         if hashlib.sha256(text.encode("utf-8")).hexdigest() != expected:
-            raise ValueError(f"模板 {name} 与 {PAIR_VERSION} 不一致。请同步配套模板，定制放入工程 custom.css 或 custom.js。")
+            raise ValueError(f"模板 {name} 与 {ENGINE_VERSION} 不一致。请同步配套模板，定制放入工程 custom.css 或 custom.js。")
 
 
 TEMPLATE_DIGESTS = {
     "classroom_tools.js": "858369a304cd907575ae139806576dcc84e8fce54faf2e1d768e38d50f932b87",
     "atmosphere_engine.js": "c314c842c157201a6816256629c9f9a3bdad2fd9b166d7ef03a02cd158bf5583",
     "base_courseware.css": "65aa42d6ff753a2e22ee69df81854d0354d6eb1f809e9dce5e75cf46cafae64d",
-    "deck_runtime.js": "50bbc7673a506e454be58f102fa86a745e910502a9f5ed79426b0253d2a98be2",
+    "deck_runtime.js": "b2e54ef05bd0ea33906dcfc1d6fb6d990b0ada1efa1f6de5fa2ce0d1bacd55a8",
     "layout_check.html": "708db4ba098a4554061d68c7d8231553ad4b7c045bbfd3d1cf677e7a049585ab",
-    "layout_check.js": "275d5363620846f1412fb107d59825bd319fe4a4fb50deb1b237af90f07e7d17",
-    "shell.html": "559e36158f2632be06294edc1b0aa88d0a1f505910b1b51dc1345f3a92fe2881"
+    "layout_check.js": "222257678cf1b4ec8be75e8ca50159c9fad366e5b7725ca174350843910e6046",
+    "shell.html": "eb487c669b822088df682efb795298bf62baeb2a501a88ea58cca92e78841882"
 }
 
 VALID_THEMES = {
@@ -359,8 +359,23 @@ class LocalMedia(HTMLParser):
         return "".join(pieces) + html[last:]
 
 
-def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=False, validate=None) -> int:
-    """Normalize pages, run caller checks before writing, and build the offline HTML and optional QA page."""
+def check_extensions(extensions):
+    """Trusted build-time module code, never supplied by a lesson manifest."""
+    if extensions is None:
+        return {}
+    if not isinstance(extensions, dict) or set(extensions) - {"css", "setup", "inspect_slide"}:
+        raise ValueError("扩展只支持 css、setup 和 inspect_slide")
+    for key, code in extensions.items():
+        tag = "style" if key == "css" else "script"
+        if not isinstance(code, str) or not code.strip() or "</" + tag in code.lower():
+            raise ValueError(f"扩展 {key} 为空或包含结束标签")
+    return extensions
+
+
+def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=False,
+             validate=None, extensions=None, publish=None) -> int:
+    """Render all files first. An optional publisher can stage additional deliverables."""
+    modules = check_extensions(extensions)
     check_templates()
     if not isinstance(manifest, dict):
         raise ValueError("manifest.json 应为 JSON 对象")
@@ -482,7 +497,7 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
         checks = (tpl_dir / "layout_check.js").read_text(encoding="utf-8-sig")
 
     # Keep classroom settings only for this version of the actual lesson.
-    revision = hashlib.sha256(PAIR_VERSION.encode("ascii"))
+    revision = hashlib.sha256(ENGINE_VERSION.encode("ascii"))
     for part in (title, theme, slides_html, custom_css, custom_js, audio_attr):
         revision.update(part.encode("utf-8"))
         revision.update(b"\0")
@@ -501,37 +516,53 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
         "EMBEDDED_IMAGES_JSON": json.dumps(embedded_map, ensure_ascii=False).replace("<", "\\u003c"),
         "ATMO_JS": atmo_js, "RUNTIME_JS": runtime_js, "CUSTOM_JS": custom_js,
     }
-    final_html = re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: fields[m[1]], shell)
+    fields.update(MODULE_CSS=modules.get("css", ""), MODULE_JS=modules.get("setup", ""),
+                  QA_HEAD="", QA_SCRIPT="")
 
-    out_html_path = out_dir / out_html_name
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_html_path.write_text(final_html, encoding="utf-8")
+    def render(**overrides):
+        values = {**fields, **overrides}
+        return re.sub(r"\{\{([A-Z_]+)\}\}", lambda m: values[m[1]], shell)
 
-    print(f"[OK] Assembled {slide_count} slides -> {out_html_path} ({len(final_html) // 1024} KB)")
-    print(f"[OK] Image slots: {len(embedded_map)}/{len(image_slots)} embedded Base64, {len(missing_slots)} pending in ./images/")
+    out_html_path = (out_dir / out_html_name).resolve()
+    files = {out_html_path: render()}
 
+    def include(path, content):
+        path = path.resolve()
+        if path in files:
+            raise ValueError(f"多个输出使用同一路径 {path}")
+        files[path] = content
+
+    prompt_doc_path = None
     if missing_slots or always_emit_prompts:
-        images_dir = out_dir / "images"
-        images_dir.mkdir(parents=True, exist_ok=True)
-        prompt_md = build_prompt_markdown(clean_title, out_html_name, image_slots, set(embedded_map.keys()))
         prompt_doc_path = out_dir / prompt_doc_name
-        prompt_doc_path.write_text(prompt_md, encoding="utf-8")
-        print(f"[OK] Created hot-swap folder: {images_dir}")
-        print(f"[OK] Generated prompt guide:  {prompt_doc_path}")
-
+        include(prompt_doc_path, build_prompt_markdown(clean_title, out_html_name, image_slots, set(embedded_map)))
+    qa_path = build_dir / "layout_check.html"
     if qa:
-        body, sep, rest = final_html.rpartition("</body>")
-        body = body.replace('<script id="deckRuntimeJs">', '<script id="deckRuntimeJs">window.__cwStatic=true;', 1)
-        preview = body + "<script>" + checks + "</script>" + sep + rest
-        static_style = "<style>*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}</style>"
-        preview = preview.replace("</head>", static_style + "</head>", 1)
+        probe = ("async function inspectModuleSlide(slide, label, deck, issues, steps) {\n" +
+                 modules.get("inspect_slide", "") + "\n}\n")
+        preview = render(
+            QA_HEAD="<style>*,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}</style>",
+            RUNTIME_JS="window.__cwStatic=true;\n" + runtime_js,
+            QA_SCRIPT="<script>" + probe + checks + "</script>")
         payload = json.dumps(preview, ensure_ascii=False).replace("<", "\\u003c")
-        qa_path = build_dir / "layout_check.html"
-        qa_path.write_text(wrapper.replace("{{PREVIEW_JSON}}", payload), encoding="utf-8")
-        print(f"[QA] Open in browser to run checks: {qa_path}")
-
-    elif (build_dir / "layout_check.html").is_file():
+        include(qa_path, wrapper.replace("{{PREVIEW_JSON}}", payload))
+    elif qa_path.is_file():
         print("[WARN] 本轮没有生成投屏检查页，旧检查页不能用于本次验收。", file=sys.stderr)
+
+    if prompt_doc_path:
+        (out_dir / "images").mkdir(parents=True, exist_ok=True)
+    if publish is None:
+        for path, text in files.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+    else:
+        publish(out_html_path, files)
+    print(f"[OK] Assembled {slide_count} slides -> {out_html_path}")
+    print(f"[OK] Image slots: {len(embedded_map)}/{len(image_slots)} embedded Base64, {len(missing_slots)} pending in ./images/")
+    if prompt_doc_path:
+        print(f"[OK] Generated prompt guide: {prompt_doc_path}")
+    if qa:
+        print(f"[QA] Open in browser to run checks: {qa_path}")
 
     for w in warnings:
         print(f"[AUDIT WARN] {w}")

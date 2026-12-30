@@ -21,13 +21,14 @@
   // Capture the authored markup before any lesson script, drawing or answer can mutate it.
   // Rebuild from that markup so custom widgets and open notes cannot leak into a new class.
   const originalBody = document.body.cloneNode(true);
+  installModules(originalBody, exportOfflineSingleFile);
   const originalStage = originalBody.querySelector('#stageWrap');
   const originalSlides = Array.from(originalStage.querySelectorAll('.slide-card'));
   originalSlides.forEach((slide, i) => {
     if (!slide.dataset.slideId) slide.dataset.slideId = 's' + i;
   });
   const initialById = new Map(originalSlides.map(el => [el.dataset.slideId, el]));
-  function exportOfflineSingleFile(filename) {
+  function exportOfflineSingleFile(filename, asBlob = false) {
     const imported = JSON.parse(document.getElementById('embeddedImagesData')?.textContent || '{}');
     const loose = Array.from(document.querySelectorAll('#stageWrap [data-img-slot].has-slot-image'))
       .filter(host => !host.dataset.cwPicture && !imported[host.dataset.imgSlot]);
@@ -58,6 +59,7 @@
     }
     const html = '<!DOCTYPE html>\n' + cloneDoc.outerHTML;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    if (asBlob) return blob;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = outName;
@@ -995,7 +997,7 @@
       slideMap.get(id).dataset.hiddenSlide = String(hiddenIds.has(id));
     });
     goToSlideId(currentSlideId);
-    window.CoursewareDeck = { resetClassroom, goToSlideId, goVisibleDelta, stepForward, stepBackward, toggleSlideHidden, commitNewSlideOrder };
+    window.CoursewareDeck = { syncEditedSteps:syncStepDots, resetClassroom, goToSlideId, goVisibleDelta, stepForward, stepBackward, toggleSlideHidden, commitNewSlideOrder };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootCourseware);
