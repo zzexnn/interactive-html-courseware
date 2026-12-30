@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 ENGINE_API = 2
-PAIR_VERSION = "2.2.0"
+PAIR_VERSION = "2.3.0"
 FONT_RULES = {"floor":40, "body":43, "literary":54, "question-title":38, "slide-title":35, "cover":82}
 
 
@@ -39,12 +39,13 @@ def check_templates():
 
 
 TEMPLATE_DIGESTS = {
-    "atmosphere_engine.js": "22f244ebd22593f97285a5c6e27ed4eda342c140e8368b6de0866b9ce6cdf953",
-    "base_courseware.css": "40e69c8d5e432cb84918d97ae7a948ac05864bbbd651f7ca778596ffda728e98",
-    "deck_runtime.js": "4609be866ada44e11eeaf74465683d43dd8580fd30b19ac5db24e9e393e11502",
+    "classroom_tools.js": "858369a304cd907575ae139806576dcc84e8fce54faf2e1d768e38d50f932b87",
+    "atmosphere_engine.js": "c314c842c157201a6816256629c9f9a3bdad2fd9b166d7ef03a02cd158bf5583",
+    "base_courseware.css": "65aa42d6ff753a2e22ee69df81854d0354d6eb1f809e9dce5e75cf46cafae64d",
+    "deck_runtime.js": "50bbc7673a506e454be58f102fa86a745e910502a9f5ed79426b0253d2a98be2",
     "layout_check.html": "708db4ba098a4554061d68c7d8231553ad4b7c045bbfd3d1cf677e7a049585ab",
     "layout_check.js": "275d5363620846f1412fb107d59825bd319fe4a4fb50deb1b237af90f07e7d17",
-    "shell.html": "e01b6de17701abfbcd8ef5e9430718805a98f640d277b173b644b56c039264c3"
+    "shell.html": "559e36158f2632be06294edc1b0aa88d0a1f505910b1b51dc1345f3a92fe2881"
 }
 
 VALID_THEMES = {
@@ -258,7 +259,11 @@ class SceneCheck(HTMLParser):
         if "data-scene-at" in a:
             if not inside or not a["data-scene-at"] or "cw-scene" in classes:
                 raise ValueError("data-scene-at 须在 cw-scene 内引用本页步骤")
-            self.cues.append(a["data-scene-at"])
+            self.cues.append(("data-scene-at", a["data-scene-at"]))
+        if "data-cw-at" in a:
+            if inside or not a["data-cw-at"] or "data-step" in a or "slide-card" in classes:
+                raise ValueError("data-cw-at 只能放在场景外的跟随元素上，不能同时作为步骤")
+            self.cues.append(("data-cw-at", a["data-cw-at"]))
         if tag == "img" and parent.get("plane") and "data-scene-at" not in a:
             parent["still"] = True
         if "data-motion-window" in a or (tag == "video" and inside):
@@ -280,9 +285,9 @@ class SceneCheck(HTMLParser):
         for i in reversed(range(len(self.stack))):
             if self.stack[i]["tag"] == tag:
                 if self.stack[i]["slide"]:
-                    for cue in self.cues:
+                    for attr, cue in self.cues:
                         if self.steps.count(cue) != 1:
-                            raise ValueError(f"data-scene-at={cue} 须对应本页唯一的 data-step")
+                            raise ValueError(f"{attr}={cue} 须对应本页唯一的 data-step")
                 del self.stack[i:]
                 break
 
@@ -402,7 +407,7 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
     if validate is not None:
         validate(slides_html, slide_count, warnings)
 
-    if re.search(r"cw-scene|data-motion-window|data-scene-at", slides_html, re.I):
+    if re.search(r"cw-scene|data-motion-window|data-scene-at|data-cw-at", slides_html, re.I):
         scenes = SceneCheck()
         scenes.feed(slides_html)
         scenes.close()
@@ -465,7 +470,8 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
     shell = (tpl_dir / "shell.html").read_text(encoding="utf-8-sig")
     base_css = (tpl_dir / "base_courseware.css").read_text(encoding="utf-8-sig")
     atmo_js = (tpl_dir / "atmosphere_engine.js").read_text(encoding="utf-8-sig")
-    runtime_js = (tpl_dir / "deck_runtime.js").read_text(encoding="utf-8-sig")
+    runtime_js = "\n".join((tpl_dir / name).read_text(encoding="utf-8-sig")
+                           for name in ("classroom_tools.js", "deck_runtime.js"))
 
     for style in [custom_css, *re.findall(r"<style\b[^>]*>(.*?)</style>", raw_slides, re.I | re.S),
                   *[item[1] for item in re.findall(r"""\sstyle\s*=\s*(["'])(.*?)\1""", raw_slides, re.I | re.S)]]:
@@ -491,6 +497,7 @@ def assemble(build_dir: Path, manifest: dict, *, qa=False, always_emit_prompts=F
         "REVISION": revision.hexdigest()[:24], "TITLE": escape(title), "THEME": theme, "DECK_ID": escape(deck_id),
         "AUDIO_SRC_ATTR": audio_attr, "BASE_CSS": base_css, "CUSTOM_CSS": custom_css,
         "SLIDES_HTML": slides_html,
+        "PERIODS": escape(json.dumps(manifest.get("block_periods") or {}, ensure_ascii=False)),
         "EMBEDDED_IMAGES_JSON": json.dumps(embedded_map, ensure_ascii=False).replace("<", "\\u003c"),
         "ATMO_JS": atmo_js, "RUNTIME_JS": runtime_js, "CUSTOM_JS": custom_js,
     }

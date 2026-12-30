@@ -11,7 +11,7 @@
 {{CUSTOM_CSS}}
   </style>
 </head>
-<body data-theme="{{THEME}}" data-deck-id="{{DECK_ID}}" data-revision="{{REVISION}}">
+<body data-periods="{{PERIODS}}" data-theme="{{THEME}}" data-deck-id="{{DECK_ID}}" data-revision="{{REVISION}}">
   <audio id="globalAudio" preload="auto"{{AUDIO_SRC_ATTR}}></audio>
 
   <main id="stageWrap">
@@ -20,8 +20,9 @@
 
   <nav class="deck-hud-dock" aria-label="课堂导航栏">
     <button type="button" class="hud-btn" id="hudPrevBtn" title="上一步 / 上一页 (←)">←</button>
-    <span class="hud-counter" id="hudPageCounter">1 / 1</span>
+    <button type="button" class="hud-counter" id="hudPageCounter" title="页面总览 (G)">1 / 1</button>
     <button type="button" class="hud-btn" id="hudNextBtn" title="下一步 / 下一页 (→)">→</button>
+    <button type="button" class="hud-btn" id="cwToolsBtn" aria-expanded="false" title="批注、抽号、计时和跳页">工具</button>
     <button type="button" class="hud-btn" id="hudNoteBtn" title="教师备注抽屉 (N)">注</button>
     <button type="button" class="hud-btn" id="hudSettingsBtn" title="页面管理与设置">⚙</button>
   </nav>
@@ -32,7 +33,7 @@
     <div class="settings-section">
       <div class="settings-sec-head">
         <span>页面管理与目录（闭眼可跳过）</span>
-        <button type="button" class="open-sorter-btn" id="openSlideSorterBtn">调整页面顺序</button>
+        <button type="button" class="open-sorter-btn" id="openSlideSorterBtn">页面管理</button>
       </div>
       <div class="outline-list" id="outlineContainer"></div>
     </div>
@@ -54,34 +55,39 @@
   <div class="slide-sorter-modal" id="slideSorterModal" hidden role="dialog" aria-modal="true" aria-labelledby="sorterModalTitle">
     <header class="sorter-topbar">
       <div class="sorter-title-group">
-        <h2 id="sorterModalTitle">调整页面顺序</h2>
-        <span class="sorter-sub-hint">按住缩略图拖拽换位，或选中卡片使用“← / →”微调</span>
+        <h2 id="sorterModalTitle">页面管理</h2>
+        <span class="sorter-sub-hint">点选缩略图，拖动换位，回车跳转</span>
       </div>
       <div class="sorter-top-actions">
+        <button type="button" class="sorter-ghost-btn" id="pgJump">跳转</button>
+        <button type="button" class="sorter-ghost-btn" id="pgNew">新建页</button>
+        <button type="button" class="sorter-ghost-btn" id="pgCopy">复制页</button>
+        <button type="button" class="sorter-ghost-btn" id="pgDelete">删除页</button>
+        <button type="button" class="sorter-ghost-btn" id="pgUndo">撤销删除</button>
         <button type="button" class="sorter-ghost-btn" id="sorterResetDefaultBtn">恢复默认顺序</button>
         <button type="button" class="sorter-ghost-btn" id="sorterCloseBtn">返回课件 ✕</button>
       </div>
     </header>
 
     <div class="sorter-save-banner" id="sorterSaveBanner" hidden role="status" aria-live="polite">
-      <span id="sorterSaveMsg">页面顺序已调整，请点击右侧【保存顺序】使修改生效！</span>
+      <span id="sorterSaveMsg">页面有改动，应用后请保存或导出 HTML。</span>
       <div class="sorter-save-actions">
         <button type="button" class="sorter-ghost-btn" id="sorterDiscardDraftBtn">撤销本次调整</button>
-        <button type="button" class="sorter-primary-save-btn" id="sorterCommitSaveBtn">保存顺序</button>
+        <button type="button" class="sorter-primary-save-btn" id="sorterCommitSaveBtn">应用更改</button>
       </div>
     </div>
 
     <div class="sorter-exit-guard" id="sorterExitGuard" hidden role="alertdialog" aria-label="未保存提醒">
-      <span>当前调整后的页面顺序尚未保存，是否先保存再返回？</span>
+      <span>离开前应用页面改动吗？</span>
       <div class="sorter-save-actions">
-        <button type="button" class="sorter-primary-save-btn" id="guardSaveAndExitBtn">保存并返回</button>
+        <button type="button" class="sorter-primary-save-btn" id="guardSaveAndExitBtn">应用并返回</button>
         <button type="button" class="sorter-danger-btn" id="guardDiscardAndExitBtn">放弃修改</button>
         <button type="button" class="sorter-ghost-btn" id="guardCancelExitBtn">继续调整</button>
       </div>
     </div>
 
     <div class="sorter-saved-toast" id="sorterSavedToast" hidden>
-      ✓ 新页面顺序已保存生效！（如需拷贝到其他电脑使用，可在 ⚙ 设置中点击“导出离线单文件”永久固化）
+      已应用。增删和复制仅在当前窗口生效，请用编辑器保存或在设置中导出单文件。
     </div>
 
     <div class="sorter-grid-scroll">

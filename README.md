@@ -34,7 +34,26 @@ slides_01_open.html 的最小示例如下。
 - 翻页笔可发送 PageDown / PageUp、右 / 左、下 / 上或媒体下一首 / 上一首。空格、回车前进，退格后退。输入时或操作媒体时保留控件按键，焦点在按钮上时空格和回车仍操作该按钮。
 - 自定义拖动或横向操作区标 `data-no-swipe`，避免与翻页冲突。旧 HTML 需要重新组装才能获得新版操作。
 
+
+### 课堂工具与页面管理
+
+| 用途 | 操作 |
+| --- | --- |
+| 跳页 | 点页码或按 G 打开总览，选中缩略图后点“跳转”。也可用方向键选页并回车。Home / End 到首尾可见页。“工具”中的上下页和页码框直接跨页，使用放映栏的可见页编号 |
+| 课时 | 有多个可见课时时，“工具”显示各课时入口，数字 1–9 跳到对应课时首个可见页。隐藏的页面仍可在设置中恢复 |
+| 批注 | 按 P 或选“工具 → 画笔”。可设颜色、粗细，局部擦除，撤笔或清本页。Ctrl / ⌘ + Z 撤笔，清本页也能撤销。点“完成”或按 Esc 后可继续点课件。翻回原页能看见本次批注 |
+| 遮屏 | B 或句点切黑屏，W 切白屏，单击或按键返回。课堂音视频暂停，必要时手动续播 |
+| 抽号 | 人数默认 50，可改。按 R 或点“抽号”，本轮不重复。改人数或点“新一轮”清空记录 |
+| 计时与计分 | T 启动、暂停或继续，工具内可改时长。翻页不打断计时，到时显示提醒。小组计分可增组、加减分和清零 |
+| 页面维护 | 总览中拖动换位或用小箭头微调。可新建文字页、复制、删除、撤销删除，至少保留一张可见页。尚未应用时可撤销本次调整。隐藏不删除内容 |
+| 课堂重置 | 在设置中重置互动，清除本次的笔迹、抽号、计时和分数。这些状态不写入课件。F 或 F5 切换全屏，N 查看备注 |
+
+页面增删和复制要先点“应用更改”，再保存或导出单文件，换电脑需带上新文件。仅调序和隐藏沿用浏览器记录。恢复默认顺序不会找回已经应用删除的页面。复制会继承原页文字、静图、内嵌媒体和通用互动，重新打开前核对一遍。依赖页面专属脚本或固定 ID 的交互建议在源工程里复制，必要时给原页标 data-no-duplicate。不要用隐藏或删除代替敏感内容清理。投屏时打开总览和抽屉，全班都能看到。
+
 ## 可选配置
+
+- 多课时可给各 section.slide-card 标 data-period="1" 等正整数，也可在 manifest.json 用 block_periods 将各 data-block 名称映射到课时编号。单课时不显示跳转行。
+- 如需某一非交互元素跟随已有的一步出现，可设 data-cw-at="1" 引用本页唯一的 data-step="1"。不要在元素本身再设步骤。
 
 - `slides_files` 指定页面文件次序，`audio_file` 指定跨页音频。相对路径以工程目录为准，`output_dir` 默认为 dist。
 - `theme` 支持 classical-jade、classical-frost、red-monument、warm-realism、stark-woodcut、modern-editorial。
@@ -51,10 +70,10 @@ slides_01_open.html 的最小示例如下。
 
 ## 配套与投屏检查
 
-本版为 2.2.0，使用 ENGINE_API 2。两端版本须相同。模板正文统一换行后校验，课程个性化样式和行为放在工程的 custom.css 和 custom.js。用语文组装器的 --check-pair 可独立检查配套。运行 --qa 后在浏览器打开工程内的 layout_check.html。问题标题、原文、译文、拼音、释义优先用内置组件。自定义页面可在相应文本容器写 data-reading-role="question"、"passage"、"translation"、"pinyin"、"gloss"。普通教学文字默认按 40px 下限检查。实测按 960 高等比折算，720p、1080p、2160p 正文对应下限分别为 30、45、90 CSS px。多分辨率通过后还需检查图片底纹、动态画面、SVG、画布和真实投屏。旧 HTML 已内嵌原模板，升级后需从原工程重新组装。
+本版为 2.3.0，使用 ENGINE_API 2。两端版本须相同。模板正文统一换行后校验，课程个性化样式和行为放在工程的 custom.css 和 custom.js。用语文组装器的 --check-pair 可独立检查配套。运行 --qa 后在浏览器打开工程内的 layout_check.html。问题标题、原文、译文、拼音、释义优先用内置组件。自定义页面可在相应文本容器写 data-reading-role="question"、"passage"、"translation"、"pinyin"、"gloss"。普通教学文字默认按 40px 下限检查。实测按 960 高等比折算，720p、1080p、2160p 正文对应下限分别为 30、45、90 CSS px。多分辨率通过后还需检查图片底纹、动态画面、SVG、画布和真实投屏。旧 HTML 已内嵌原模板，升级后需从原工程重新组装。
 
 在通用目录用 Node.js 22.13+ 和 jsdom 29 运行 `node tests/navigation.cjs`，模拟按键、触屏、全屏状态与异常。配套安装后可再运行 `node tests/navigation.cjs ../junior-chinese-courseware/scripts/assemble_courseware.py --legacy --html-only` 核对编辑模式。实际触控屏、翻页笔和浏览器全屏另行试播。
 
 ## 图文与动态合成
 
-见 [选图、构图字段与可运行结构](references/scene-composition.md)。2.2.0 增加可选的局部静音短片、与原步骤联动的图层和随可见页更新的进度变量。旧工程无需补字段。用 Node.js 22+、jsdom 29 和 Python 3 执行 `node tests/navigation.cjs` 和 `node tests/scenes.cjs`。媒体状态测试模拟播放事件，真实解码和投影效果另测。
+见 [选图、构图字段与可运行结构](references/scene-composition.md)。支持可选的局部静音短片、与原步骤联动的图层和随可见页更新的进度变量。旧工程无需补字段。用 Node.js 22+、jsdom 29 和 Python 3 执行 `node tests/navigation.cjs` 、`node tests/scenes.cjs` 和 `node tests/classroom.cjs`。媒体状态测试模拟播放事件，真实解码和投影效果另测。

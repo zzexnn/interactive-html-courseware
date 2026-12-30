@@ -30,7 +30,7 @@
   function exportOfflineSingleFile(filename) {
     const imported = JSON.parse(document.getElementById('embeddedImagesData')?.textContent || '{}');
     const loose = Array.from(document.querySelectorAll('#stageWrap [data-img-slot].has-slot-image'))
-      .filter(host => !imported[host.dataset.imgSlot]);
+      .filter(host => !host.dataset.cwPicture && !imported[host.dataset.imgSlot]);
     if (loose.length) {
       alert('当前画面含未内嵌的本地图片，请先在设置中导入对应配图再导出。');
       return false;
@@ -62,6 +62,7 @@
     a.href = URL.createObjectURL(blob);
     a.download = outName;
     a.click();
+    document.dispatchEvent(new CustomEvent('cw:filesaved'));
     setTimeout(() => URL.revokeObjectURL(a.href), 2500);
   }
   window.exportOfflineSingleFile = exportOfflineSingleFile;
@@ -150,7 +151,7 @@
     const patches = Array.from(stageContainer.querySelectorAll('.cw-plane > video[data-motion-window]'));
     const reduced = patches.length && window.matchMedia?.('(prefers-reduced-motion: reduce)');
     let motionPaused = false;
-    const allowMotion = v => !window.__cwStatic && !motionPaused && !document.hidden &&
+    const allowMotion = v => !window.__cwStatic && !document.querySelector('#cwClass [data-blank]:not([hidden])') && !motionPaused && !document.hidden &&
       !reduced?.matches && !document.body.classList.contains('junior-editing') &&
       !!v.closest('.slide-card.is-active') && !v.closest('[data-scene-at]:not(.cw-shown)');
     function syncMotion() {
@@ -164,8 +165,7 @@
         }
       }
     }
-    if (patches.length) {
-      for (const v of patches) {
+    function registerPatch(v) {
         const [left, top, width, height] = v.dataset.motionWindow.trim().split(/\s+/).map(Number);
         Object.assign(v.style, {left:left+'%', top:top+'%', width:width+'%', height:height+'%'});
         v.muted = true;
@@ -177,7 +177,9 @@
         for (const event of ['error','pause','ended','waiting','emptied']) {
           v.addEventListener(event, () => v.classList.remove('cw-playing'));
         }
-      }
+    }
+    if (patches.length) {
+      patches.forEach(registerPatch);
       const btn = document.getElementById('cwMotionBtn');
       const syncButton = () => {
         btn.disabled = !!reduced?.matches;
@@ -193,6 +195,7 @@
       });
       document.addEventListener('visibilitychange', syncMotion);
       document.addEventListener('cw:slidechange', syncMotion);
+      document.addEventListener('cw:uncover', syncMotion);
       reduced?.addEventListener?.('change', () => { syncButton(); syncMotion(); });
       new MutationObserver(syncMotion).observe(document.body, {attributes:true, attributeFilter:['class']});
     }
@@ -214,10 +217,14 @@
           if (!open) waiting = true;
         }
       }
-      const cues = slideEl.querySelectorAll('.cw-scene [data-scene-at]');
+      const cues = slideEl.querySelectorAll('.cw-scene [data-scene-at], [data-cw-at]');
       if (cues.length) {
         const shown = new Set(steps.filter(el => el.classList.contains('is-step-shown')).map(el => el.dataset.step));
-        for (const cue of cues) cue.classList.toggle('cw-shown', shown.has(cue.dataset.sceneAt));
+        for (const cue of cues) {
+          const on=shown.has(cue.dataset.sceneAt || cue.dataset.cwAt);
+          cue.classList.toggle('cw-shown',on);
+          if(!on && cue.hasAttribute('data-cw-at'))cue.querySelectorAll('video,audio').forEach(v=>v.pause());
+        }
         if (slideEl.classList.contains('is-active')) syncMotion();
       }
       if (!strip) return;
@@ -251,7 +258,7 @@
         }));
     }
 
-    slideMap.forEach((slideEl) => {
+    function bindSlide(slideEl) {
       bindActivities(slideEl);
       getOrderedSteps(slideEl).forEach((stepEl) => {
         const toggle = (e) => {
@@ -307,7 +314,8 @@
       });
 
       syncStepDots(slideEl);
-    });
+    }
+    slideMap.forEach(bindSlide);
 
     /* Cross-page audio & speechSynthesis fallback */
     const globalAudio = document.getElementById('globalAudio');
@@ -318,7 +326,8 @@
         b.setAttribute('aria-pressed', String(playing));
       });
     };
-    document.querySelectorAll('[data-toggle-audio]').forEach((btn) => {
+    document.addEventListener('cw:cover',()=>{synthSpeaking=false;syncAudioButtons(false);});
+    function bindAudio(btn) {
       btn.addEventListener('click', () => {
         if (globalAudio && globalAudio.getAttribute('src')) {
           if (globalAudio.paused) { globalAudio.play().catch(() => {}); syncAudioButtons(true); }
@@ -345,7 +354,8 @@
         syncAudioButtons(true);
         window.speechSynthesis.speak(utter);
       });
-    });
+    }
+    document.querySelectorAll('[data-toggle-audio]').forEach(bindAudio);
     if (globalAudio) {
       globalAudio.addEventListener('ended', () => syncAudioButtons(false));
       globalAudio.addEventListener('pause', () => syncAudioButtons(false));
@@ -620,6 +630,102 @@
       let draftOrder = [];
       let selectedId = null;
       let dragSourceId = null;
+      const pending = new Map(), deleted = [];
+      let pendingJump = null, unsavedPages = false, serial = 0;
+      const lookup = id => pending.get(id) || slideMap.get(id);
+      const control = id => sorterModal.querySelector('#'+id);
+      const clearDraft = () => {
+        pending.clear(); deleted.length=0; pendingJump=null; draftOrder=[...committedOrder]; selectedId=currentSlideId;
+      };
+      window.addEventListener('beforeunload',e=>{
+        if(unsavedPages || (!sorterModal.hidden && isDirty())){e.preventDefault();e.returnValue='';}
+      });
+      document.addEventListener('cw:filesaved',()=>{unsavedPages=false;});
+      function makePage(copy) {
+        const source = initialById.get(selectedId) || pending.get(selectedId);
+        let id;
+        do {id='extra-'+(++serial);} while(lookup(id) || initialById.has(id));
+        const p=copy?source.cloneNode(true):document.createElement('section');
+        if(copy) {
+          if(p.querySelector('script,iframe,[data-no-duplicate]') || p.hasAttribute('data-no-duplicate')){
+            alert('此页包含独立脚本或限制复制的组件，请新建页。');return;
+          }
+          p.dataset.title=getSlideLabel(source,draftOrder.indexOf(selectedId))+' · 副本';
+          // Keep references inside a duplicated SVG or label local to this slide.
+          const ids=new Map();
+          for(const el of [p,...p.querySelectorAll('[id]')])if(el.id){
+            ids.set(el.id,id+'-'+el.id);el.id=ids.get(el.id);
+          }
+          for(const el of [p,...p.querySelectorAll('*')])for(const attr of [...el.attributes]){
+            const key=attr.name, val=attr.value;
+            if(['aria-labelledby','aria-describedby','aria-controls','for'].includes(key))
+              attr.value=val.split(' ').map(k=>ids.get(k)||k).join(' ');
+            else if(['href','xlink:href'].includes(key)&&val.startsWith('#')&&ids.has(val.slice(1)))
+              attr.value='#'+ids.get(val.slice(1));
+            else if(val.includes('url(#'))attr.value=val.replace(/url\(#([^)]+)\)/g,(m,k)=>ids.has(k)?'url(#'+ids.get(k)+')':m);
+          }
+        } else {
+          const title=prompt('请输入新页标题','课堂补充');
+          if(!title?.trim())return;
+          p.className='slide-card';p.dataset.title=title.trim();
+          p.innerHTML='<div class="slide-stage-shell"><header class="slide-head-bar"><h2 class="slide-title-compact"></h2></header><div class="slide-body-fill"><p></p></div></div>';
+          p.querySelector('h2').textContent=p.dataset.title;
+          const body=prompt('请输入补充文字','');
+          if(body===null)return;
+          p.querySelector('p').textContent=body || (document.getElementById('juniorEditBtn')?'点击编辑后输入正文':'');
+        }
+        p.dataset.slideId=id;p.dataset.hiddenSlide='false';p.classList.remove('is-active');
+        delete p.dataset.defaultOrder;
+        pending.set(id,p);draftOrder.splice(draftOrder.indexOf(selectedId)+1,0,id);
+        selectedId=id;refreshSelection();
+      }
+      function refreshSelection() {
+        exitGuard.hidden=true;pendingJump=null;renderGrid();updateSavePromptUI();
+        gridEl.querySelector('.is-selected')?.scrollIntoView?.({block:'nearest'});
+      }
+      function applyStructure() {
+        const keep=new Set(draftOrder);
+        if(!draftOrder.some(id=>!hiddenIds.has(id)))return false;
+        for(const [id,el] of slideMap)if(!keep.has(id)){
+          unsavedPages=true;
+          el.querySelectorAll('video,audio').forEach(m=>m.pause());
+          window.CoursewareAtmo?.unmount(el);
+          for(let i=patches.length-1;i>=0;i--)if(el.contains(patches[i]))patches.splice(i,1);
+          document.dispatchEvent(new CustomEvent('cw:remove',{detail:{page:el}}));
+          el.remove();initialById.get(id)?.remove();
+          slideMap.delete(id);initialById.delete(id);hiddenIds.delete(id);
+          defaultOrder.splice(defaultOrder.indexOf(id),1);
+        }
+        for(const id of draftOrder)if(!slideMap.has(id)){
+          unsavedPages=true;
+          const clean=pending.get(id), page=clean.cloneNode(true);
+          originalStage.append(clean);initialById.set(id,clean);stageContainer.append(page);
+          defaultOrder.push(id);slideMap.set(id,page);
+          document.dispatchEvent(new CustomEvent('cw:insert',{detail:{page,clean}}));
+          page.querySelectorAll('video[data-motion-window]').forEach(v=>{patches.push(v);registerPatch(v);});
+          bindSlide(page);page.querySelectorAll('[data-toggle-audio]').forEach(bindAudio);
+          window.CoursewareAtmo?.mount(page);
+        }
+        if(unsavedPages)defaultOrder.forEach((id,i)=>{initialById.get(id).dataset.defaultOrder=String(i);});
+        return true;
+      }
+      control('pgNew').onclick=()=>makePage(false);
+      control('pgCopy').onclick=()=>makePage(true);
+      control('pgDelete').onclick=()=>{
+        const i=draftOrder.indexOf(selectedId);
+        if(i<0 || !draftOrder.some(id=>id!==selectedId&&!hiddenIds.has(id)))return;
+        deleted.push([i,selectedId]);draftOrder.splice(i,1);
+        selectedId=draftOrder[Math.min(i,draftOrder.length-1)];refreshSelection();
+      };
+      control('pgUndo').onclick=()=>{
+        if(!deleted.length)return;
+        const [i,id]=deleted.pop();draftOrder.splice(i,0,id);selectedId=id;refreshSelection();
+      };
+      control('pgJump').onclick=()=>{
+        if(hiddenIds.has(selectedId))return;
+        if(isDirty()){pendingJump=selectedId;exitGuard.hidden=false;return;}
+        sorterModal.hidden=true;goToSlideId(selectedId);clearDraft();
+      };
 
       const isDirty = () =>
         draftOrder.length !== committedOrder.length || draftOrder.some((id, i) => id !== committedOrder[i]);
@@ -632,6 +738,9 @@
       };
 
       const updateSavePromptUI = () => {
+        control('pgUndo').disabled=!deleted.length;
+        control('pgJump').disabled=hiddenIds.has(selectedId);
+        control('pgDelete').disabled=!draftOrder.some(id=>id!==selectedId&&!hiddenIds.has(id));
         const dirty = isDirty();
         saveBanner.hidden = !dirty;
         if (dirty) savedToast.hidden = true;
@@ -643,9 +752,9 @@
         const clone = (initialById.get(slideEl.dataset.slideId) || slideEl).cloneNode(true);
         clone.setAttribute('inert', '');
         clone.removeAttribute('data-note');
-        clone.querySelectorAll('[data-img-slot]').forEach(host => {
-          const live = Array.from(slideEl.querySelectorAll('[data-img-slot]'))
-            .find(x => x.dataset.imgSlot === host.dataset.imgSlot);
+        const hosts=slideEl.querySelectorAll('[data-img-slot]');
+        clone.querySelectorAll('[data-img-slot]').forEach((host,i) => {
+          const live = hosts[i];
           const image = live?.querySelector(':scope > .slot-img-layer');
           if (image) {
             host.classList.add('has-slot-image');
@@ -671,7 +780,7 @@
       const renderGrid = () => {
         gridEl.innerHTML = '';
         draftOrder.forEach((id, idx) => {
-          const slideEl = slideMap.get(id);
+          const slideEl = lookup(id);
           const hidden = hiddenIds.has(id);
           const card = document.createElement('div');
           card.className = `sorter-thumb-card${id === selectedId ? ' is-selected' : ''}${hidden ? ' is-hidden-thumb' : ''}`;
@@ -724,8 +833,8 @@
               const hit = document.elementFromPoint(e.clientX, e.clientY)?.closest('.sorter-thumb-card');
               if (hit && hit.dataset.slideId && hit.dataset.slideId !== id) {
                 moveItem(draftOrder.indexOf(id), draftOrder.indexOf(hit.dataset.slideId));
-              } else renderGrid();
-            } else renderGrid();
+              } else refreshSelection();
+            } else refreshSelection();
             dragSourceId = null; dragging = false;
           });
           card.addEventListener('pointercancel', () => { dragSourceId = null; dragging = false; });
@@ -738,20 +847,24 @@
 
       const openSorter = () => {
         if (settingsPopover) settingsPopover.hidden = true;
-        draftOrder = [...committedOrder];
-        selectedId = currentSlideId || draftOrder[0] || null;
+        clearDraft();
         exitGuard.hidden = true; savedToast.hidden = true;
         sorterModal.hidden = false;
-        renderGrid(); updateSavePromptUI();
+        gridEl.tabIndex=-1;gridEl.focus({preventScroll:true});
+        refreshSelection();
       };
 
       const requestClose = () => {
         if (isDirty()) { exitGuard.hidden = false; return; }
-        sorterModal.hidden = true;
+        clearDraft(); sorterModal.hidden = true;
       };
 
       const saveDraft = (closeAfter) => {
+        if(!applyStructure())return;
         commitNewSlideOrder(draftOrder);
+        const target=pendingJump || (slideMap.has(currentSlideId)?currentSlideId:getVisibleIds()[0]);
+        pending.clear();deleted.length=0;pendingJump=null;
+        goToSlideId(target);
         exitGuard.hidden = true;
         updateSavePromptUI();
         if (closeAfter) sorterModal.hidden = true;
@@ -762,24 +875,34 @@
       sorterModal.querySelector('#sorterCloseBtn')?.addEventListener('click', requestClose);
       sorterModal.querySelector('#sorterCommitSaveBtn')?.addEventListener('click', () => saveDraft(false));
       sorterModal.querySelector('#sorterDiscardDraftBtn')?.addEventListener('click', () => {
-        draftOrder = [...committedOrder]; exitGuard.hidden = true; renderGrid(); updateSavePromptUI();
+        clearDraft(); exitGuard.hidden = true; renderGrid(); updateSavePromptUI();
       });
       sorterModal.querySelector('#sorterResetDefaultBtn')?.addEventListener('click', () => {
-        draftOrder = [...defaultOrder]; exitGuard.hidden = true; renderGrid(); updateSavePromptUI();
+        clearDraft(); draftOrder = [...defaultOrder]; exitGuard.hidden = true; renderGrid(); updateSavePromptUI();
       });
       sorterModal.querySelector('#guardSaveAndExitBtn')?.addEventListener('click', () => saveDraft(true));
       sorterModal.querySelector('#guardDiscardAndExitBtn')?.addEventListener('click', () => {
-        exitGuard.hidden = true; sorterModal.hidden = true;
+        const target=pendingJump;
+        clearDraft();exitGuard.hidden=true;sorterModal.hidden=true;
+        if(target&&slideMap.has(target))goToSlideId(target);
       });
       sorterModal.querySelector('#guardCancelExitBtn')?.addEventListener('click', () => { exitGuard.hidden = true; });
       window.addEventListener('resize', () => { if (!sorterModal.hidden) syncThumbScales(); });
       document.addEventListener('keydown', (e) => {
-        if (!sorterModal.hidden && e.key === 'Escape') { e.preventDefault(); requestClose(); }
+        if(sorterModal.hidden || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey)return;
+        if(e.key==='Escape'||e.key==='g'){e.preventDefault();requestClose();return;}
+        if(!exitGuard.hidden)return;
+        if(e.key==='Enter'&&!e.target.closest('button')){e.preventDefault();control('pgJump').click();return;}
+        const dir={ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1}[e.key];
+        if(dir){e.preventDefault();selectedId=draftOrder[draftOrder.indexOf(selectedId)+dir]||selectedId;refreshSelection();}
+        if(e.key==='Delete'&&!e.repeat){e.preventDefault();control('pgDelete').click();}
       });
     }
 
     /* Presentation controls share the same reveal order as the HUD. */
     const editing = () => document.body.classList.contains('junior-editing');
+    installClassTools({stage:stageContainer, active:()=>currentSlideId, visible:getVisibleIds,
+      goto:goToSlideId, jump:goVisibleDelta, editing, sorter:sorterModal, settings:settingsPopover, notes:noteDrawer});
     const inControl = el => el.isContentEditable ||
       el.closest('input, textarea, select, video, audio, [role="textbox"], [role="slider"], [contenteditable]:not([contenteditable="false"])');
     const forwardKeys = ['ArrowRight', 'ArrowDown', 'PageDown', 'MediaTrackNext'];
@@ -872,7 +995,7 @@
       slideMap.get(id).dataset.hiddenSlide = String(hiddenIds.has(id));
     });
     goToSlideId(currentSlideId);
-    window.CoursewareDeck = { resetClassroom, goToSlideId, stepForward, stepBackward, toggleSlideHidden, commitNewSlideOrder };
+    window.CoursewareDeck = { resetClassroom, goToSlideId, goVisibleDelta, stepForward, stepBackward, toggleSlideHidden, commitNewSlideOrder };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootCourseware);

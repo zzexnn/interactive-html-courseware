@@ -902,3 +902,40 @@ button[data-points][aria-pressed="true"]::before { content: "✓"; }
 @media (prefers-reduced-motion: reduce) {
   .cw-plane > video[data-motion-window] { display: none; }
 }
+
+/* These are presentation controls, never lesson content. */
+#cwClass {font:15px/1.4 var(--font-sans);color:#173a35}
+#cwClass [hidden],body.junior-editing #cwClass {display:none!important}
+#cwClass canvas {position:fixed;inset:0;width:100vw;height:100vh;z-index:8700;touch-action:none;cursor:crosshair;pointer-events:none}
+#cwClass :is(section,[data-clock]) {position:fixed;z-index:8890;padding:12px;background:#fffefb;border:1px solid #ccd8d2;
+  border-radius:16px;box-shadow:0 8px 30px #172e3226}
+#cwClass .cw-utility {bottom:72px;right:18px;width:min(340px,94vw);max-height:calc(100vh - 90px);overflow:auto}
+#cwClass .cw-inkbar {top:10px;left:50%;transform:translateX(-50%);display:flex;gap:4px;flex-wrap:wrap;width:max-content;max-width:95vw;padding:6px}
+#cwClass :is(button,input,select) {font:inherit;color:inherit;background:#edf3ef;border:1px solid transparent;
+  border-radius:9px;padding:6px 10px;min-height:36px;cursor:pointer}
+#cwClass input {width:70px;padding:4px;background:white;border-color:#b3c5bd}
+#cwClass input[type=color] {width:40px}
+#cwClass :is(button:hover,[aria-pressed=true],[data-tool=draw]) {color:white;background:#175749}
+#cwClass .cw-utility div:not([data-teams]) {display:flex;align-items:center;gap:5px;justify-content:space-between;margin:6px 0}
+#cwClass summary {cursor:pointer;margin-top:10px}
+#cwClass output {display:block;font-size:clamp(48px,5vw,80px);text-align:center;font-weight:bold}
+#cwClass [data-clock] {left:14px;bottom:14px;font-size:22px;font-weight:bold;font-variant-numeric:tabular-nums}
+#cwClass [data-clock].cw-timeout {color:white;background:#a3352c}
+#cwClass [data-blank] {position:fixed;inset:0;width:100%;height:100%;border:0;border-radius:0;z-index:30000;outline:none}
+#hudPageCounter {background:none;color:inherit;border:none;cursor:pointer;font-size:inherit}
+@media (max-width:600px) {
+  .deck-hud-dock {right:6px;max-width:calc(100vw - 12px);gap:1px}
+  #cwClass [data-clock] {bottom:auto;top:8px}
+}
+
+.sorter-top-actions {flex-wrap:wrap;justify-content:flex-end}
+.sorter-topbar {flex-wrap:wrap;max-height:35vh;overflow:auto}
+.sorter-topbar button:disabled {opacity:.4;cursor:default}
+.sorter-topbar #pgDelete {color:#a3352c}
+.sorter-topbar #pgJump {color:white;background:#175749}
+.sorter-thumb-card .sorter-thumb-viewport {touch-action:pan-y}
+[data-cw-at]:not(.cw-shown) {visibility:hidden!important}
+
+#cwClass .cw-utility [data-period-list] {flex-wrap:wrap}
+#cwClass .cw-utility [data-period-list][hidden] {display:none!important}
+#cwClass [data-blank]:focus-visible {outline:none}

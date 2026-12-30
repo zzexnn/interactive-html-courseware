@@ -263,6 +263,7 @@
   }
 
   function applyImageToHost(host, url) {
+    url=host.dataset.cwPicture || url;
     let layer = host.querySelector(':scope > .slot-img-layer');
     if (!layer) {
       layer = document.createElement('div');
@@ -276,7 +277,7 @@
 
   function probeLocalSlotImage(host, slotName) {
     const store = getEmbeddedStore();
-    if (store[slotName]) {
+    if (host.dataset.cwPicture || store[slotName]) {
       applyImageToHost(host, store[slotName]);
       return;
     }
@@ -334,7 +335,7 @@
   async function importFilesAndBake(fileList) {
     if (!fileList || !fileList.length) return 0;
     const store = getEmbeddedStore();
-    const slotHosts = Array.from(document.querySelectorAll('#stageWrap [data-img-slot]'));
+    const slotHosts = Array.from(document.querySelectorAll('#stageWrap [data-img-slot]:not([data-cw-picture])'));
     const slotKeyLookup = new Map();
     slotHosts.forEach((h) => slotKeyLookup.set(h.dataset.imgSlot.toLowerCase(), h.dataset.imgSlot));
 
@@ -363,17 +364,20 @@
     return updates.size;
   }
 
-  function initAtmosphereAndSlots() {
-    document.querySelectorAll('[data-atmo]').forEach((host) => {
+  function mount(root) {
+    root.querySelectorAll('[data-atmo]').forEach((host) => {
       const inst = createAtmoInstance(host);
       inst.resize();
       inst.draw(1200);
       instances.push(inst);
     });
 
-    document.querySelectorAll('[data-img-slot]').forEach((host) => {
+    root.querySelectorAll('[data-img-slot]').forEach((host) => {
       if (host.dataset.imgSlot) probeLocalSlotImage(host, host.dataset.imgSlot);
     });
+  }
+  function initAtmosphereAndSlots() {
+    mount(document);
 
     window.addEventListener('resize', () => {
       instances.forEach((inst) => {
@@ -398,7 +402,15 @@
   }
 
   window.CoursewareAtmo = {
-    init: initAtmosphereAndSlots,
+    init: initAtmosphereAndSlots, mount,
+    refreshPicture(host){
+      host.classList.remove('has-slot-image');
+      host.querySelector(':scope > .slot-img-layer')?.remove();
+      probeLocalSlotImage(host,host.dataset.imgSlot);
+    },
+    unmount(slide) {
+      for (let i=instances.length-1;i>=0;i--) if (instances[i].slideCard===slide) instances.splice(i,1);
+    },
     importFilesAndBake,
     refreshActiveSlide() {
       const now = performance.now();
